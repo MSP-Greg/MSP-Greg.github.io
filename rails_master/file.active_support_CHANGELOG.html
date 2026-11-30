@@ -63,6 +63,54 @@
 <div id='content' class='file'>
 <ul>
 <li>
+<p><code>Symbol#to_s</code> now returns <code>Symbol#name</code>, the symbol's interned frozen <a href="String.html" title="String (class)"><code>String</code></a>,
+on Rubies before 4.1, which made that change in Ruby itself
+(<a href="https://bugs.ruby-lang.org/issues/22137">Feature #22137</a>). Mutating the
+returned String raises <code>FrozenError</code>; Ruby 3.4 and 4.0 already warned about it.</p>
+<p><em>Akira Matsuda</em></p>
+</li>
+<li>
+<p>Fix <code>Time#change</code> in the hour repeated when clocks are set back, for times
+with a zone object.</p>
+<p>With a <code>TZInfo::Timezone</code> zone and TZInfo's default ambiguity settings, or
+with an <code>ActiveSupport::TimeZone</code> when both occurrences have the same DST
+flag, it raised <code>TZInfo::AmbiguousTime</code>, also from Active Model's datetime
+cast when precision truncation is needed. Where the zone picks the other
+occurrence of the hour, as <code>ActiveSupport::TimeZone</code> does for Europe/Dublin,
+whose winter time counts as DST, it moved the time by an hour. It now keeps
+the time's UTC offset when the new local time can have it. When neither
+occurrence has the original offset, the zone picks as before.</p>
+<p><em>Thomas Klemm</em></p>
+</li>
+<li>
+<p>Honor <code>Time::DATE_FORMATS</code> and <code>Date::DATE_FORMATS</code> overrides of built-in formats.</p>
+<p><code>to_fs(:short)</code> kept the frozen built-in format whenever that key existed,
+so assigning <code>DATE_FORMATS[:short]</code> had no effect. An override now applies.
+<code>ActiveSupport::TimeFormats.register</code> and <code>ActiveSupport::DateFormats.register</code>
+still replace a built-in format.</p>
+<p><em>Aditya</em></p>
+</li>
+<li>
+<p>Return a plain <code>String</code> when <code>String#truncate_bytes</code> cuts an <code>html_safe</code> string.</p>
+<p>Truncating a <code>SafeBuffer</code> escaped its markup and could return more bytes than
+requested. The cut result is now a plain, unescaped <code>String</code>, like <code>String#truncate</code>.</p>
+<pre class="code ruby"><code class="ruby"><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>&lt;b&gt;hello world&lt;/b&gt;</span><span class='tstring_end'>&quot;</span></span>.<span class='id identifier rubyid_html_safe'>html_safe</span>.<span class='id identifier rubyid_truncate_bytes'>truncate_bytes</span>(<span class='int'>10</span>)
+<span class='comment'># Before: &quot;&amp;lt;b&amp;gt;…&quot; (12 bytes, html_safe)
+</span><span class='comment'># After: &quot;&lt;b&gt;hell…&quot;</span></code></pre>
+<p><em>Carlos Daniel Pohlod</em></p>
+</li>
+<li>
+<p>Raise <code>ActiveSupport::EncryptedFile::InvalidKeyLengthError</code> when reading
+with a key of the wrong length, not only when writing.</p>
+<p>A key that lost its last character could still decrypt the file if that
+character was a <code>0</code>, so <code>EncryptedFile#read</code> and <code>EncryptedConfiguration</code>
+accepted it while <code>#write</code> raised. Reading now raises
+<code>InvalidKeyLengthError</code> for all keys of the wrong length, including keys
+that are two or more characters short, which used to raise OpenSSL's
+<code>ArgumentError</code>. With comma-separated keys, each key is checked.</p>
+<p><em>Dennis Paagman</em></p>
+</li>
+<li>
 <p>Don't show the encryption key in <code>ActiveSupport::EncryptedFile#inspect</code>.</p>
 <p>Previously the key, read from the key file or environment variable, was
 included in the default <code>inspect</code> output, so it could end up in logs or
@@ -82,7 +130,7 @@ one.</p>
 <p><em>Kenta Ishizaki</em></p>
 </li>
 <li>
-<p>Fix <code>FrozenError</code> when using a frozen <a href="ActiveSupport/MessageVerifier.html" title="ActiveSupport::MessageVerifier (class)"><code>::ActiveSupport::MessageVerifier</code></a> or
+<p>Fix <code>FrozenError</code> when using a frozen <code>ActiveSupport::MessageVerifier</code> or
 <code>ActiveSupport::MessageEncryptor</code> that had not verified or decrypted a
 message yet, as after <code>Ractor.make_shareable</code>, and when freezing an already
 frozen <code>ActiveSupport::CachingKeyGenerator</code>.</p>
@@ -91,7 +139,7 @@ instead of when it first signs or verifies a message.</p>
 <p><em>Clément Joubert</em></p>
 </li>
 <li>
-<p><a href="ActiveSupport/MessagePack.html" title="ActiveSupport::MessagePack (module)"><code>::ActiveSupport::MessagePack</code></a> no longer deserializes an unsafe
+<p><code>ActiveSupport::MessagePack</code> no longer deserializes an unsafe
 <code>ActiveSupport::SafeBuffer</code> as <code>html_safe</code>.</p>
 <p>A <code>SafeBuffer</code> that was no longer <code>html_safe?</code>, for example after an
 in-place <code>gsub!</code>, was deserialized as an <code>html_safe</code> <code>SafeBuffer</code>. It is now
@@ -101,7 +149,7 @@ versions of Rails cannot read an unsafe buffer serialized this way.</p>
 <p><em>Jean Boussier</em></p>
 </li>
 <li>
-<p><a href="ActiveSupport/Inflector.html#safe_constantize-instance_method" title="ActiveSupport::Inflector#safe_constantize (method)">ActiveSupport::Inflector#safe_constantize</a> matches the constant name in a
+<p><code>ActiveSupport::Inflector#safe_constantize</code> matches the constant name in a
 <code>LoadError</code> message as a literal string instead of building a <code>Regexp</code>
 from it.</p>
 <p>The name's segments were interpolated unescaped into the pattern, so input
@@ -111,7 +159,7 @@ Cable subscribe command, chose the source passed to the regexp compiler.</p>
 <p><em>Jeremy Daer</em></p>
 </li>
 <li>
-<p>Write <a href="ActiveSupport/Duration.html#iso8601-instance_method" title="ActiveSupport::Duration#iso8601 (method)">ActiveSupport::Duration#iso8601</a> values as plain decimal numbers.</p>
+<p>Write <code>ActiveSupport::Duration#iso8601</code> values as plain decimal numbers.</p>
 <p>Very small or very large float parts were written in scientific notation and
 rational parts as fractions, which are not valid ISO 8601 and can't be read
 back with <code>ActiveSupport::Duration.parse</code>.</p>
@@ -120,7 +168,7 @@ back with <code>ActiveSupport::Duration.parse</code>.</p>
 <p><em>Wleeaf</em></p>
 </li>
 <li>
-<p>Add <code>Northwest Territories</code> to <a href="ActiveSupport/TimeZone.html#MAPPING-constant" title="ActiveSupport::TimeZone::MAPPING (constant)">ActiveSupport::TimeZone::MAPPING</a>.</p>
+<p>Add <code>Northwest Territories</code> to <code>ActiveSupport::TimeZone::MAPPING</code>.</p>
 <p>The Northwest Territories no longer shares winter clocks with US Mountain
 time. The existing <code>Mountain Time (US &amp; Canada)</code> entry remains mapped to
 <code>America/Denver</code> for compatibility. Prefer <code>Northwest Territories</code> (or the
@@ -128,7 +176,7 @@ IANA identifier <code>America/Inuvik</code>) for users in that region.</p>
 <p><em>Andrew Quinn</em></p>
 </li>
 <li>
-<p><a href="Symbol.html#to_param-instance_method" title="Symbol#to_param (method)">Symbol#to_param</a> now returns <code>Symbol#name</code>, the symbol's interned frozen
+<p><code>Symbol#to_param</code> now returns <code>Symbol#name</code>, the symbol's interned frozen
 String, instead of allocating a new one on every call before Ruby 4.1.</p>
 <p><em>Akira Matsuda</em></p>
 </li>
@@ -142,7 +190,7 @@ String, instead of allocating a new one on every call before Ruby 4.1.</p>
 <p><em>Ryuta Kamizono</em></p>
 </li>
 <li>
-<p><a href="ActiveSupport/Deprecation/DeprecatedObjectProxy.html" title="ActiveSupport::Deprecation::DeprecatedObjectProxy (class)"><code>::ActiveSupport::Deprecation::DeprecatedObjectProxy</code></a> and
+<p><code>ActiveSupport::Deprecation::DeprecatedObjectProxy</code> and
 <code>DeprecatedInstanceVariableProxy</code> now inherit from <code>BasicObject</code>, so methods
 added to <code>Object</code> after Active Support loads (such as <code>to_json</code>, <code>to_param</code>,
 <code>blank?</code> or <code>in?</code>) are forwarded to the deprecated object with a warning
@@ -157,13 +205,13 @@ no longer fall back to deserializing <code>Marshal</code> payloads.</p>
 <p><em>Ben Sheldon</em></p>
 </li>
 <li>
-<p><a href="ActiveSupport/ParameterFilter.html#filter_param-instance_method" title="ActiveSupport::ParameterFilter#filter_param (method)">ActiveSupport::ParameterFilter#filter_param</a> now passes <code>{ key =&gt; value }</code> to
+<p><code>ActiveSupport::ParameterFilter#filter_param</code> now passes <code>{ key =&gt; value }</code> to
 <code>Proc</code> filters as their third argument, the same hash <code>filter</code> would pass for that
 single pair, instead of <code>nil</code>.</p>
 <p><em>Kengo Johira, Akira Matsuda</em></p>
 </li>
 <li>
-<p>Skip building <a href="ActiveSupport/EventReporter.html" title="ActiveSupport::EventReporter (class)"><code>::ActiveSupport::EventReporter</code></a> events that no subscriber would consume.</p>
+<p>Skip building <code>ActiveSupport::EventReporter</code> events that no subscriber would consume.</p>
 <p>Subscribers can define <code>consumes?(name)</code> to say whether they would act on an
 event with that name. <code>Rails.event.notify</code> now returns before resolving the
 payload, capturing the source location and building the event when every
@@ -178,7 +226,7 @@ so a production app logging at <code>:warn</code> no longer builds the per-reque
 <p><em>Akira Matsuda</em></p>
 </li>
 <li>
-<p>Freeze events emitted by <a href="ActiveSupport/EventReporter.html" title="ActiveSupport::EventReporter (class)"><code>::ActiveSupport::EventReporter</code></a>.</p>
+<p>Freeze events emitted by <code>ActiveSupport::EventReporter</code>.</p>
 <p>Subscribers can no longer change the event seen by later subscribers.
 Modifying the event in place now raises <code>FrozenError</code>, so <code>dup</code> it first.</p>
 <p><em>Keshav Biswa</em></p>
@@ -198,7 +246,7 @@ JSON isn't valid UTF-8.</p>
 <p><em>Jean Boussier</em>, <em>Federico Carrocera</em></p>
 </li>
 <li>
-<p>Add <code>Manitoba</code> to <a href="ActiveSupport/TimeZone.html#MAPPING-constant" title="ActiveSupport::TimeZone::MAPPING (constant)">ActiveSupport::TimeZone::MAPPING</a>.</p>
+<p>Add <code>Manitoba</code> to <code>ActiveSupport::TimeZone::MAPPING</code>.</p>
 <p>Manitoba no longer shares winter clocks with US Central time. The existing
 <code>Central Time (US &amp; Canada)</code> entry remains mapped to <code>America/Chicago</code> for
 compatibility. Prefer <code>Manitoba</code> (or the IANA identifier <code>America/Winnipeg</code>)
@@ -206,21 +254,21 @@ for users in that region.</p>
 <p><em>Dan Williams</em></p>
 </li>
 <li>
-<p>Fix <a href="ActiveSupport/BroadcastLogger.html#tagged-instance_method" title="ActiveSupport::BroadcastLogger#tagged (method)">ActiveSupport::BroadcastLogger#tagged</a> when broadcasting to more than
+<p>Fix <code>ActiveSupport::BroadcastLogger#tagged</code> when broadcasting to more than
 one tagging logger..</p>
 <pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_broadcast'>broadcast</span> <span class='op'>=</span> <span class='const'><a href="ActiveSupport.html" title="ActiveSupport (module)">ActiveSupport</a></span><span class='op'>::</span><span class='const'><a href="ActiveSupport/BroadcastLogger.html" title="ActiveSupport::BroadcastLogger (class)">BroadcastLogger</a></span>.<span class='id identifier rubyid_new'><a href="ActiveSupport/BroadcastLogger.html#new-class_method" title="ActiveSupport::BroadcastLogger.new (method)">new</a></span>(<span class='id identifier rubyid_logger1'>logger1</span><span class='comma'>,</span> <span class='id identifier rubyid_logger2'>logger2</span>)
 <span class='id identifier rubyid_broadcast'>broadcast</span>.<span class='id identifier rubyid_tagged'>tagged</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>BCX</span><span class='tstring_end'>&quot;</span></span>).<span class='id identifier rubyid_info'>info</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Hello</span><span class='tstring_end'>&quot;</span></span>) <span class='comment'># =&gt; both loggers log &quot;[BCX] Hello&quot;</span></code></pre>
 <p><em>Ben Younes</em></p>
 </li>
 <li>
-<p>Preserve the requested key order in <a href="ActiveSupport/Cache/Store.html#read_multi-instance_method" title="ActiveSupport::Cache::Store#read_multi (method)">ActiveSupport::Cache::Store#read_multi</a>
+<p>Preserve the requested key order in <code>ActiveSupport::Cache::Store#read_multi</code>
 when a local cache is active.</p>
 <p><code>fetch_multi</code> was fixed for this, but <code>read_multi</code> still returned the local
 cache hits first instead of following the order of the requested keys.</p>
 <p><em>Carlos Daniel Pohlod</em></p>
 </li>
 <li>
-<p>Preserve the requested key order in <a href="ActiveSupport/Cache/Store.html#fetch_multi-instance_method" title="ActiveSupport::Cache::Store#fetch_multi (method)">ActiveSupport::Cache::Store#fetch_multi</a>
+<p>Preserve the requested key order in <code>ActiveSupport::Cache::Store#fetch_multi</code>
 when a local cache is active.</p>
 <p>Previously, if some keys were served from the local cache and others from the
 underlying store, <code>fetch_multi</code> returned the local cache hits first instead of
@@ -228,7 +276,7 @@ following the order of the requested keys.</p>
 <p><em>Mueez Afzal</em></p>
 </li>
 <li>
-<p>Return a UTC time from <a href="Time.html#rfc3339-class_method" title="Time.rfc3339 (method)">Time.rfc3339</a> for strings with the &quot;Z&quot; UTC designator.</p>
+<p>Return a UTC time from <code>Time.rfc3339</code> for strings with the &quot;Z&quot; UTC designator.</p>
 <pre class="code ruby"><code class="ruby"><span class='const'><a href="Time.html" title="Time (class)">Time</a></span>.<span class='id identifier rubyid_rfc3339'><a href="Time.html#rfc3339-class_method" title="Time.rfc3339 (method)">rfc3339</a></span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>2026-08-07T10:00:00Z</span><span class='tstring_end'>&quot;</span></span>)
 <span class='comment'># Before: 2026-08-07 10:00:00 +0000 (utc? =&gt; false)
 </span><span class='comment'># After:  2026-08-07 10:00:00 UTC   (utc? =&gt; true)</span></code></pre>
@@ -242,7 +290,7 @@ to keep the previous representation:</p>
 <p><em>Yasuo Honda</em></p>
 </li>
 <li>
-<p>Add <code>Pacific {Time} (Canada)</code> and <code>Alberta</code> to <a href="ActiveSupport/TimeZone.html#MAPPING-constant" title="ActiveSupport::TimeZone::MAPPING (constant)">ActiveSupport::TimeZone::MAPPING</a>.</p>
+<p>Add <code>Pacific {Time} (Canada)</code> and <code>Alberta</code> to <code>ActiveSupport::TimeZone::MAPPING</code>.</p>
 <p>British Columbia and Alberta no longer share winter clocks with US Pacific
 and Mountain time. The existing <code>Pacific Time (US &amp; Canada)</code> and
 <code>Mountain Time (US &amp; Canada)</code> entries remain mapped to <code>America/Los_Angeles</code>
@@ -252,14 +300,14 @@ and <code>America/Denver</code> for compatibility. Prefer <code>Pacific Time (Ca
 <p><em>Said Kaldybaev</em></p>
 </li>
 <li>
-<p>Fix <a href="Range.html#sum-instance_method" title="Range#sum (method)">Range#sum</a> with a falsey initial value.</p>
+<p>Fix <code>Range#sum</code> with a falsey initial value.</p>
 <p>Summing an integer range with a falsey starting value (such as nil or false)
 treated that value as zero. It now keeps the starting value as given, matching
 array and enumerable sum.</p>
 <p><em>Said Kaldybaev</em></p>
 </li>
 <li>
-<p>Add <a href="ActiveSupport.html#raise_on_invalid_time_zone_parse-instance_method" title="ActiveSupport#raise_on_invalid_time_zone_parse (method)">ActiveSupport#raise_on_invalid_time_zone_parse</a>.</p>
+<p>Add <code>ActiveSupport.raise_on_invalid_time_zone_parse</code>.</p>
 <p>Raise <code>ArgumentError</code> on <code>ActiveSupport::TimeZone#parse</code> for any invalid
 string. Historically, strings without recognizable date information
 (e.g. <code>&quot;foobar&quot;</code>) returned <code>nil</code>, while strings with out-of-range date
@@ -268,11 +316,11 @@ cases raise <code>ArgumentError</code>, matching the Ruby standard library's <co
 <p><em>Said Kaldybaev</em></p>
 </li>
 <li>
-<p>Raise <a href="ActiveSupport/ConfigurationFile/FormatError.html" title="ActiveSupport::ConfigurationFile::FormatError (class)"><code>::ActiveSupport::ConfigurationFile::FormatError</code></a> when parsing malformed YAML.</p>
+<p>Raise <code>ActiveSupport::ConfigurationFile::FormatError</code> when parsing malformed YAML.</p>
 <p><em>Nikita Vasilevsky</em></p>
 </li>
 <li>
-<p>Preserve sub-second precision when subtracting a <a href="DateTime.html" title="DateTime (class)"><code>DateTime</code></a> from a <a href="Time.html" title="Time (class)"><code>Time</code></a>.</p>
+<p>Preserve sub-second precision when subtracting a <code>DateTime</code> from a <code>Time</code>.</p>
 <p><code>Time - DateTime</code> converted both sides via <code>to_f</code>, so microsecond-level
 <code>DateTime</code> values lost precision. The difference is now computed from exact
 rational timestamps, matching <code>Time.at(DateTime)</code> and
@@ -280,7 +328,7 @@ rational timestamps, matching <code>Time.at(DateTime)</code> and
 <p><em>Said Kaldybaev</em></p>
 </li>
 <li>
-<p>Deprecate <a href="ActiveSupport/Cache/RedisCacheStore.html#DEFAULT_REDIS_OPTIONS-constant" title="ActiveSupport::Cache::RedisCacheStore::DEFAULT_REDIS_OPTIONS (constant)">ActiveSupport::Cache::RedisCacheStore::DEFAULT_REDIS_OPTIONS</a>.</p>
+<p>Deprecate <code>ActiveSupport::Cache::RedisCacheStore::DEFAULT_REDIS_OPTIONS</code>.</p>
 <p>The <code>redis-client</code> implementation no longer reads this constant. Pass
 timeout options to <code>RedisCacheStore</code> or a configured <code>RedisClient</code> instead.</p>
 <p><em>Nikita Vasilevsky</em></p>
@@ -294,7 +342,7 @@ timeout options to <code>RedisCacheStore</code> or a configured <code>RedisClien
 <p><em>Kenta Ishizaki</em></p>
 </li>
 <li>
-<p>Added <a href="ActiveSupport/ProxyLogger.html" title="ActiveSupport::ProxyLogger (class)"><code>::ActiveSupport::ProxyLogger</code></a>.</p>
+<p>Added <code>ActiveSupport::ProxyLogger</code>.</p>
 <p>The proxy logger, is a logger that forwards all received logs to another
 logger, but has its own independent severity level.</p>
 <p>This is useful when you want some library you have no control over to use
@@ -330,7 +378,7 @@ the assertion even if there <em>was</em> an unexpected change.</p>
 <p><em>Alexander Momchilov</em></p>
 </li>
 <li>
-<p>Add <a href="ActiveSupport/Notifications/NullInstrumenter.html" title="ActiveSupport::Notifications::NullInstrumenter (class)"><code>::ActiveSupport::Notifications::NullInstrumenter</code></a>, a stateless no-op
+<p>Add <code>ActiveSupport::Notifications::NullInstrumenter</code>, a stateless no-op
 instrumenter that executes blocks without publishing any notifications.</p>
 <p>Available via <code>ActiveSupport::Notifications.null_instrumenter</code>, this is
 useful for suppressing instrumentation on specific components, such as
@@ -338,7 +386,7 @@ database connections that don't need SQL notification overhead.</p>
 <p><em>Rosa Gutierrez</em></p>
 </li>
 <li>
-<p><a href="ActiveSupport/Cache/RedisCacheStore.html" title="ActiveSupport::Cache::RedisCacheStore (class)"><code>::ActiveSupport::Cache::RedisCacheStore</code></a> entirely reimplemented.</p>
+<p><code>ActiveSupport::Cache::RedisCacheStore</code> entirely reimplemented.</p>
 <p>Now depends on the much lighter <code>redis-client &gt;= 0.28.0</code> instead of <code>redis &gt;= 4.0.1</code>.</p>
 <p>The change shouldn't be noticeable unless the cache is configured with the <code>:redis</code> argument.
 In such case it will keep working for now, but will issue a deprecation warning.</p>
@@ -377,7 +425,7 @@ This prevents mutations done on the <code>context</code> by one subscriber from 
 <p><em>Andrew Novoselac</em></p>
 </li>
 <li>
-<p>Fix <a href="ActiveSupport/Concurrency/ShareLock.html" title="ActiveSupport::Concurrency::ShareLock (class)"><code>::ActiveSupport::Concurrency::ShareLock</code></a> to honor <code>isolation_level</code>.</p>
+<p>Fix <code>ActiveSupport::Concurrency::ShareLock</code> to honor <code>isolation_level</code>.</p>
 <p>Lock ownership was keyed on <code>Thread.current</code>. Under
 <code>config.active_support.isolation_level = :fiber</code>, all request fibers
 on the same thread were treated as a single owner, and the reloader
@@ -390,7 +438,7 @@ by <code>CurrentAttributes</code> and other per-execution state. Behavior under
 <p><em>Joel Junström</em></p>
 </li>
 <li>
-<p>Introduce <a href="ActiveSupport/TimeFormats.html" title="ActiveSupport::TimeFormats (module)"><code>::ActiveSupport::TimeFormats</code></a> and <a href="ActiveSupport/DateFormats.html" title="ActiveSupport::DateFormats (module)"><code>::ActiveSupport::DateFormats</code></a>
+<p>Introduce <code>ActiveSupport::TimeFormats</code> and <code>ActiveSupport::DateFormats</code>
 for registering custom date formats.</p>
 <p>This allows adding custom date formats to <code>to_fs</code> without modifying the
 global <code>Time::DATE_FORMATS</code> or <code>Date::DATE_FORMATS</code> hashes. Custom formats
@@ -423,7 +471,7 @@ existing interface of <code>all_week</code>, <code>beginning_of_week</code>, and
 </li>
 <li>
 <p>Add <code>delete: true</code> option to <code>Rails.cache.read</code> for atomic read-and-delete (only supported by Redis cache store).</p>
-<p>Uses the Redis<a href='https://redis.io/docs/latest/commands/getdel/'>GETDEL</a> command to atomically return a cached value and remove
+<p>Uses the Redis <a href="https://redis.io/docs/latest/commands/getdel/">GETDEL</a> command to atomically return a cached value and remove
 it in a single operation. Useful for single-use values like OTP codes or
 one-time tokens.</p>
 <pre class="code ruby"><code class="ruby"><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_cache'><a href="Rails.html#cache-class_method" title="Rails.cache (method)">cache</a></span>.<span class='id identifier rubyid_write'>write</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>otp</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>123456</span><span class='tstring_end'>&quot;</span></span>)
@@ -443,7 +491,7 @@ Yields the test class instance and the test case to the block:</p>
 <p><em>Sean Doyle</em></p>
 </li>
 <li>
-<p>Add <code>prepend: true</code> option to <a href="ActiveSupport/Notifications.html#subscribe-class_method" title="ActiveSupport::Notifications.subscribe (method)">ActiveSupport::Notifications.subscribe</a>.</p>
+<p>Add <code>prepend: true</code> option to <code>ActiveSupport::Notifications.subscribe</code>.</p>
 <pre class="code ruby"><code class="ruby"><span class='const'>When</span> <span class='backtick'>`</span><span class='tstring_content'>prepend: true</span><span class='tstring_end'>`</span></span> <span class='id identifier rubyid_is'>is</span> <span class='id identifier rubyid_passed'>passed</span><span class='comma'>,</span> <span class='id identifier rubyid_the'>the</span> <span class='id identifier rubyid_subscriber'>subscriber</span> <span class='id identifier rubyid_is'>is</span> <span class='id identifier rubyid_added'>added</span> <span class='id identifier rubyid_to'>to</span> <span class='id identifier rubyid_the'>the</span> <span class='id identifier rubyid_front'>front</span> <span class='id identifier rubyid_of'>of</span>
 <span class='id identifier rubyid_the'>the</span> <span class='id identifier rubyid_subscriber'>subscriber</span> <span class='id identifier rubyid_list'>list</span> <span class='kw'>for</span> <span class='id identifier rubyid_the'>the</span> <span class='id identifier rubyid_given'>given</span> <span class='id identifier rubyid_event'>event</span><span class='comma'>,</span> <span class='id identifier rubyid_ensuring'>ensuring</span> <span class='id identifier rubyid_it'>it</span> <span class='id identifier rubyid_runs'>runs</span> <span class='id identifier rubyid_before'>before</span> <span class='id identifier rubyid_any'>any</span>
 <span class='id identifier rubyid_previously'>previously</span> <span class='id identifier rubyid_registered'>registered</span> <span class='id identifier rubyid_subscribers'>subscribers</span>. <span class='const'>This</span> <span class='id identifier rubyid_allows'>allows</span> <span class='id identifier rubyid_mutating'>mutating</span> <span class='id identifier rubyid_the'>the</span> <span class='id identifier rubyid_event'>event</span> <span class='id identifier rubyid_payload'>payload</span>
@@ -486,7 +534,7 @@ using the classic autoloader:</p>
 <p><em>Xavier Noria</em></p>
 </li>
 <li>
-<p>Add <code>group</code> method to <a href="ActiveSupport/ContinuousIntegration.html" title="ActiveSupport::ContinuousIntegration (class)"><code>::ActiveSupport::ContinuousIntegration</code></a> for parallel step execution.</p>
+<p>Add <code>group</code> method to <code>ActiveSupport::ContinuousIntegration</code> for parallel step execution.</p>
 <p>Groups collect steps and run them concurrently using a thread pool, reducing CI times
 by running independent checks in parallel. Sub-groups run sequentially within a single
 parallel slot allowing dependent steps to be grouped together.</p>
@@ -521,7 +569,7 @@ query time instances against the current period.</p>
 <p><em>Jean Boussier</em></p>
 </li>
 <li>
-<p>Changed <a href="ActiveSupport/EventReporter.html#subscribe-instance_method" title="ActiveSupport::EventReporter#subscribe (method)">ActiveSupport::EventReporter#subscribe</a> to only provide the event name during filtering.</p>
+<p>Changed <code>ActiveSupport::EventReporter#subscribe</code> to only provide the event name during filtering.</p>
 <p>Otherwise the event reporter would need to always build the expensive payload even when there is
 no active subscriber, which is very wasteful.</p>
 <p><em>Jean Boussier</em></p>
@@ -537,14 +585,14 @@ no active subscriber, which is very wasteful.</p>
 <p><em>Said Kaldybaev</em></p>
 </li>
 <li>
-<p>Add <a href="ActiveSupport/CombinedConfiguration.html" title="ActiveSupport::CombinedConfiguration (class)"><code>::ActiveSupport::CombinedConfiguration</code></a> to offer interchangeable access to configuration provided by
+<p>Add <code>ActiveSupport::CombinedConfiguration</code> to offer interchangeable access to configuration provided by
 either ENV or encrypted credentials. Used by Rails to first look at ENV, then look in encrypted credentials,
 but can be configured separately with any number of API-compatible backends in a first-look order.</p>
 <p>The object is inspect safe and will only show keys, not values.</p>
 <p><em>DHH</em>, <em>Emmanuel Hayford</em></p>
 </li>
 <li>
-<p>Add <a href="ActiveSupport/EnvConfiguration.html" title="ActiveSupport::EnvConfiguration (class)"><code>::ActiveSupport::EnvConfiguration</code></a> to provide access to ENV variables in a way that's compatible with
+<p>Add <code>ActiveSupport::EnvConfiguration</code> to provide access to ENV variables in a way that's compatible with
 <code>ActiveSupport::EncryptedConfiguration</code> and therefore can be used by <code>ActiveSupport::CombinedConfiguration</code>.</p>
 <p>The object is inspect safe and will only show keys, not values.</p>
 <p>Examples:</p>
@@ -570,30 +618,30 @@ cost of less reproducible flaky-test failures.</p>
 <p><em>Jeremy Daer</em></p>
 </li>
 <li>
-<p>Make <a href="ActiveSupport/EventReporter.html#debug_mode%3F-instance_method" title="ActiveSupport::EventReporter#debug_mode? (method)">ActiveSupport::EventReporter#debug_mode?</a> true by default to emit debug events
+<p>Make <code>ActiveSupport::EventReporter#debug_mode?</code> true by default to emit debug events
 outside of Rails application contexts.</p>
 <p><em>Gannon McGibbon</em></p>
 </li>
 <li>
-<p>Add <a href="SecureRandom.html#base32-class_method" title="SecureRandom.base32 (method)">SecureRandom.base32</a> for generating case-insensitive keys that are unambiguous to humans.</p>
+<p>Add <code>SecureRandom.base32</code> for generating case-insensitive keys that are unambiguous to humans.</p>
 <p><em>Stanko Krtalic Rusendic &amp; Miha Rekar</em></p>
 </li>
 <li>
-<p>Add a fast failure mode to <a href="ActiveSupport/ContinuousIntegration.html" title="ActiveSupport::ContinuousIntegration (class)"><code>::ActiveSupport::ContinuousIntegration</code></a> that stops the rest of
+<p>Add a fast failure mode to <code>ActiveSupport::ContinuousIntegration</code> that stops the rest of
 the run after a step fails. Invoke by running <code>bin/ci --fail-fast</code> or <code>bin/ci -f</code>.</p>
 <p><em>Dennis Paagman</em></p>
 </li>
 <li>
-<p>Implement LocalCache strategy on <a href="ActiveSupport/Cache/MemoryStore.html" title="ActiveSupport::Cache::MemoryStore (class)"><code>::ActiveSupport::Cache::MemoryStore</code></a>. The memory store
+<p>Implement LocalCache strategy on <code>ActiveSupport::Cache::MemoryStore</code>. The memory store
 needs to respond to the same interface as other cache stores (e.g. <code>ActiveSupport::NullStore</code>).</p>
 <p><em>Mikey Gough</em></p>
 </li>
 <li>
-<p>Add a detailed failure summary to <a href="ActiveSupport/ContinuousIntegration.html" title="ActiveSupport::ContinuousIntegration (class)"><code>::ActiveSupport::ContinuousIntegration</code></a>.</p>
+<p>Add a detailed failure summary to <code>ActiveSupport::ContinuousIntegration</code>.</p>
 <p><em>Mike Dalessio</em></p>
 </li>
 <li>
-<p>Introduce <a href="ActiveSupport/EventReporter/LogSubscriber.html" title="ActiveSupport::EventReporter::LogSubscriber (class)"><code>::ActiveSupport::EventReporter::LogSubscriber</code></a> structured event logging.</p>
+<p>Introduce <code>ActiveSupport::EventReporter::LogSubscriber</code> structured event logging.</p>
 <pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>MyLogSubscriber</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveSupport.html" title="ActiveSupport (module)">ActiveSupport</a></span><span class='op'>::</span><span class='const'><a href="ActiveSupport/EventReporter.html" title="ActiveSupport::EventReporter (class)">EventReporter</a></span><span class='op'>::</span><span class='const'><a href="ActiveSupport/EventReporter/LogSubscriber.html" title="ActiveSupport::EventReporter::LogSubscriber (class)">LogSubscriber</a></span>
   <span class='kw'>self</span>.<span class='id identifier rubyid_namespace'>namespace</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>test</span><span class='tstring_end'>&quot;</span></span>
 
@@ -604,7 +652,7 @@ needs to respond to the same interface as other cache stores (e.g. <code>ActiveS
 <p><em>Gannon McGibbon</em></p>
 </li>
 </ul>
-<p>Please check<a href='https://github.com/rails/rails/blob/8-1-stable/activesupport/CHANGELOG.md'>8-1-stable</a> for previous changes.</p>
+<p>Please check [8-1-stable]) for previous changes.</p>
 <div id='footer'></div>
 </div> <!-- content  -->
 </div> <!-- y_main   -->

@@ -63,6 +63,84 @@
 <div id='content' class='file'>
 <ul>
 <li>
+<p>Clear <code>fallback_order</code> when calling <code>reorder</code>.</p>
+<p>Previously, <code>reorder(nil)</code> removed only explicit ordering, so a relation
+with a <code>fallback_order</code> was still ordered by it. <code>reorder</code> now replaces
+both explicit and fallback ordering.</p>
+<pre class="code ruby"><code class="ruby"><span class='const'>Post</span>.<span class='id identifier rubyid_fallback_order'>fallback_order</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_title'>title</span>).<span class='id identifier rubyid_reorder'>reorder</span>(<span class='kw'>nil</span>)
+<span class='comment'># SELECT &quot;posts&quot;.* FROM &quot;posts&quot;</span></code></pre>
+<p>When you merge a relation that uses <code>reorder</code>, Rails also replaces both
+orders on the receiver. Rails keeps a <code>fallback_order</code> that you set after
+<code>reorder</code> on the relation that you merge in.</p>
+<p><em>Kengo Johira</em></p>
+</li>
+<li>
+<p>Ignore a schema cache dump that can't be deserialized instead of raising.</p>
+<p>A dump can reference classes that no longer exist, for instance after
+upgrading Rails, or be truncated. Loading it used to raise every time the
+schema cache was accessed, and prevented the application from booting with
+<code>config.active_record.check_schema_cache_dump_version = false</code>. A warning
+is now emitted, the error is reported to <code>Rails.error</code> as handled, and the
+schema is loaded from the database instead, as is already the case for an
+expired dump.</p>
+<p><em>Lasha Abulashvili</em></p>
+</li>
+<li>
+<p>Bump the minimum supported SQLite version to 3.37.0.</p>
+<p>SQLite 3.37.0 introduced <code>pragma_table_list</code>, which the SQLite3 adapter
+has used to list tables and views since Rails 8.0 (#52354). On SQLite 3.35
+and 3.36, table listing and uncached schema discovery fail with
+&quot;no such table: pragma_table_list&quot;; make the requirement explicit.</p>
+<p><em>Thomas Klemm</em></p>
+</li>
+<li>
+<p>Don't compare owner conditions when joining an association without a scope.</p>
+<p>Comparing the where clauses could serialize their bind values early, so a
+join raised <code>ActiveModel::RangeError</code> for an out of range condition in the
+target's default scope instead of matching no records.</p>
+<p><em>Thomas Klemm</em></p>
+</li>
+<li>
+<p>Add <code>change_check_constraint</code> to change a check constraint between <code>ENFORCED</code>
+and <code>NOT ENFORCED</code> on PostgreSQL 19+.</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_change_check_constraint'>change_check_constraint</span> <span class='symbeg'>:</span><span class='id identifier rubyid_products'>products</span><span class='comma'>,</span> <span class='label'>name:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>price_check</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>enforced:</span> <span class='kw'>false</span>
+<span class='comment'># =&gt; ALTER TABLE &quot;products&quot; ALTER CONSTRAINT &quot;price_check&quot; NOT ENFORCED
+</span>
+<span class='id identifier rubyid_change_check_constraint'>change_check_constraint</span> <span class='symbeg'>:</span><span class='id identifier rubyid_products'>products</span><span class='comma'>,</span> <span class='label'>name:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>price_check</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>enforced:</span> <span class='kw'>true</span>
+<span class='comment'># =&gt; ALTER TABLE &quot;products&quot; ALTER CONSTRAINT &quot;price_check&quot; ENFORCED</span></code></pre>
+<p>Changing a constraint to <code>ENFORCED</code> checks all existing rows.</p>
+<p><em>Yasuo Honda</em></p>
+</li>
+<li>
+<p>Add <code>enforced:</code> option to <code>add_check_constraint</code> for PostgreSQL 18+.</p>
+<p>When <code>enforced: false</code> is passed, the constraint is created as <code>NOT ENFORCED</code>,
+so PostgreSQL does not check it when rows are inserted or updated.</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_add_check_constraint'>add_check_constraint</span> <span class='symbeg'>:</span><span class='id identifier rubyid_products'>products</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>price &gt; 0</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>name:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>price_check</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>enforced:</span> <span class='kw'>false</span>
+<span class='comment'># =&gt; ALTER TABLE &quot;products&quot; ADD CONSTRAINT price_check CHECK (price &gt; 0) NOT ENFORCED</span></code></pre>
+<p><em>Juanito Fatas</em></p>
+</li>
+<li>
+<p>Fix lazily loading a <code>disable_joins</code> association ignoring the rest of its
+scope, such as <code>select</code>, <code>limit</code>, <code>includes</code>, <code>readonly</code>, and
+<code>strict_loading</code>.</p>
+<p>Only the conditions and order of the scope were applied.</p>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Fix preloading a <code>readonly</code> <code>has_many :through</code> with conditions returning
+records that are not readonly.</p>
+<p><em>William T. Nelson</em></p>
+</li>
+<li>
+<p>Deprecate passing the table name to <code>Arel::Table.new</code> positionally.</p>
+<p><code>Arel::Table.new</code> now takes the table name as the <code>name:</code> keyword. The
+positional form that Rails 8.1 and earlier accept, and that many gems and
+apps use, keeps working with a deprecation warning.</p>
+<pre class="code ruby"><code class="ruby"><span class='const'><a href="Arel.html" title="Arel (module)">Arel</a></span><span class='op'>::</span><span class='const'><a href="Arel/Table.html" title="Arel::Table (class)">Table</a></span>.<span class='id identifier rubyid_new'><a href="Arel/Table.html#new-class_method" title="Arel::Table.new (method)">new</a></span>(<span class='symbeg'>:</span><span class='id identifier rubyid_users'>users</span>)        <span class='comment'># deprecated
+</span><span class='const'><a href="Arel.html" title="Arel (module)">Arel</a></span><span class='op'>::</span><span class='const'><a href="Arel/Table.html" title="Arel::Table (class)">Table</a></span>.<span class='id identifier rubyid_new'><a href="Arel/Table.html#new-class_method" title="Arel::Table.new (method)">new</a></span>(<span class='label'>name:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_users'>users</span>)</code></pre>
+<p><em>Thomas Klemm</em></p>
+</li>
+<li>
 <p>Find the existing check constraint by its name alone in <code>add_check_constraint</code>
 with <code>if_not_exists: true</code> and in <code>remove_check_constraint</code>.</p>
 <p>The <code>validate:</code> option was compared with the validated state of the existing
@@ -230,7 +308,7 @@ association and STI constraints, and return extra rows.</p>
 <p><em>Thomas Klemm</em></p>
 </li>
 <li>
-<p>Deprecate <code>unscope(where: <code>:column</code>)</code> removing conditions on other tables.</p>
+<p>Deprecate <code>unscope(where: &lt;code&gt;:column&lt;/code&gt;)</code> removing conditions on other tables.</p>
 <p>An unqualified column passed to <code>unscope(where: ...)</code> currently removes
 conditions on every table that has a column of that name, including
 joined and eager loaded tables. In Rails 9.0 it will only remove
@@ -286,13 +364,13 @@ loaded with a query per record, or raised under <code>strict_loading</code>.</p>
 <p><em>Kengo Johira</em></p>
 </li>
 <li>
-<p>Fix a <code>default_order</code> being ignored by a <code>disable_joins</code> through association.</p>
+<p>Fix a <code>fallback_order</code> being ignored by a <code>disable_joins</code> through association.</p>
 <p>An explicit order in an association's scope was carried over to the
-queries the chain is split into, but a <code>default_order</code> was dropped, so the
+queries the chain is split into, but a <code>fallback_order</code> was dropped, so the
 records came back in whatever order the database returned them.</p>
 <pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Author</span> <span class='op'>&lt;</span> <span class='const'>ApplicationRecord</span>
   <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span><span class='comma'>,</span> <span class='label'>through:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_posts'>posts</span>
-  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_ratings'>ratings</span><span class='comma'>,</span> <span class='tlambda'>-&gt;</span> <span class='tlambeg'>{</span> <span class='id identifier rubyid_default_order'>default_order</span>(<span class='label'>value:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_desc'>desc</span>) }<span class='comma'>,</span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_ratings'>ratings</span><span class='comma'>,</span> <span class='tlambda'>-&gt;</span> <span class='tlambeg'>{</span> <span class='id identifier rubyid_fallback_order'>fallback_order</span>(<span class='label'>value:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_desc'>desc</span>) }<span class='comma'>,</span>
     <span class='label'>through:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span><span class='comma'>,</span> <span class='label'>disable_joins:</span> <span class='kw'>true</span>
 <span class='kw'>end</span></code></pre>
 <p><em>Carlos Pohlod</em></p>
@@ -328,7 +406,7 @@ per record. Nested preloads now always use the records held by the owners.</p>
 <p><em>Clément Joubert</em></p>
 </li>
 <li>
-<p>Retry <a href="ActiveRecord/SerializationFailure.html" title="ActiveRecord::SerializationFailure (class)"><code>::ActiveRecord::SerializationFailure</code></a> on queries that opted into retries.</p>
+<p>Retry <code>ActiveRecord::SerializationFailure</code> on queries that opted into retries.</p>
 <p>A serialization failure rolls back whatever the statement was part of, so a
 statement that was not part of an open transaction can be re-run on the same
 connection, exactly as <code>ActiveRecord::Deadlocked</code> already is.</p>
@@ -363,26 +441,25 @@ matches the number of records the relation loads.</p>
 <p><em>Wei-Lun Li</em></p>
 </li>
 <li>
-<p>Fix <code>in_batches(use_ranges: true)</code> yielding relations that keep an ignored <code>default_order</code>.</p>
-<p>Batching ignores <code>default_order</code> like an explicit order, but the ranged
+<p>Fix <code>in_batches(use_ranges: true)</code> yielding relations that keep an ignored <code>fallback_order</code>.</p>
+<p>Batching ignores <code>fallback_order</code> like an explicit order, but the ranged
 relations still carried it, adding a needless <code>ORDER BY</code> to each batch.</p>
 <p><em>Clément Joubert</em></p>
 </li>
 <li>
-<p>Support <code>unscope(:default_order)</code>.</p>
-<p>Previously, <code>unscope(:default_order)</code> raised an <code>ArgumentError</code>. It now
-removes default ordering while keeping explicit ordering, just like
-<code>unscope(:order)</code> removes explicit ordering while keeping default ordering.</p>
-<pre class="code ruby"><code class="ruby"><span class='const'>Post</span>.<span class='id identifier rubyid_order'>order</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_id'>id</span>).<span class='id identifier rubyid_default_order'>default_order</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_title'>title</span>).<span class='id identifier rubyid_unscope'>unscope</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_default_order'>default_order</span>)
+<p>Support <code>unscope(:fallback_order)</code>.</p>
+<p><code>unscope(:fallback_order)</code> removes the fallback order and keeps the explicit order.
+<code>unscope(:order)</code> removes the explicit order and keeps the fallback order.</p>
+<pre class="code ruby"><code class="ruby"><span class='const'>Post</span>.<span class='id identifier rubyid_order'>order</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_id'>id</span>).<span class='id identifier rubyid_fallback_order'>fallback_order</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_title'>title</span>).<span class='id identifier rubyid_unscope'>unscope</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_fallback_order'>fallback_order</span>)
 <span class='comment'># SELECT &quot;posts&quot;.* FROM &quot;posts&quot; ORDER BY &quot;posts&quot;.&quot;id&quot; ASC</span></code></pre>
 <p><em>Kengo Johira</em></p>
 </li>
 <li>
-<p>Fix eager loading with <code>limit</code> or <code>offset</code> on a relation with a <code>default_order</code>.</p>
-<p>The <code>SELECT DISTINCT</code> of primary keys ignored <code>default_order</code>, which raised
+<p>Fix eager loading with <code>limit</code> or <code>offset</code> on a relation with a <code>fallback_order</code>.</p>
+<p>The <code>SELECT DISTINCT</code> of primary keys ignored <code>fallback_order</code>, which raised
 on PostgreSQL and MySQL because the <code>ORDER BY</code> columns were missing from
 its select list.</p>
-<pre class="code ruby"><code class="ruby"><span class='const'>Post</span>.<span class='id identifier rubyid_eager_load'>eager_load</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span>).<span class='id identifier rubyid_default_order'>default_order</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_title'>title</span>).<span class='id identifier rubyid_limit'>limit</span>(<span class='int'>2</span>).<span class='id identifier rubyid_offset'>offset</span>(<span class='int'>1</span>)
+<pre class="code ruby"><code class="ruby"><span class='const'>Post</span>.<span class='id identifier rubyid_eager_load'>eager_load</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span>).<span class='id identifier rubyid_fallback_order'>fallback_order</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_title'>title</span>).<span class='id identifier rubyid_limit'>limit</span>(<span class='int'>2</span>).<span class='id identifier rubyid_offset'>offset</span>(<span class='int'>1</span>)
 <span class='comment'># =&gt; PG::InvalidColumnReference before, now loads the records</span></code></pre>
 <p><em>Clément Joubert</em></p>
 </li>
@@ -483,7 +560,7 @@ subclass, but raised <code>ActiveRecord::AssociationNotFoundError</code> when ca
 <p><em>Jason Lee</em></p>
 </li>
 <li>
-<p>Wrap the PostgreSQL driver's null byte error in <a href="ActiveRecord/NullByteError.html" title="ActiveRecord::NullByteError (class)"><code>::ActiveRecord::NullByteError</code></a>.</p>
+<p>Wrap the PostgreSQL driver's null byte error in <code>ActiveRecord::NullByteError</code>.</p>
 <p>PostgreSQL cannot store null bytes (<code>\0</code>) in text columns. Previously the
 <code>pg</code> gem raised a generic <code>ArgumentError</code>, which could only be rescued by
 catching every <code>ArgumentError</code> or matching on the message. It is now wrapped
@@ -559,20 +636,20 @@ never matched the stored type, so the association was preloaded as empty.</p>
 <p><em>Ryuta Kamizono</em></p>
 </li>
 <li>
-<p>Exclude <code>default_order</code> from aggregate calculations.</p>
-<p>Calculations such as <code>count</code> and <code>sum</code> now remove default ordering where they
+<p>Exclude <code>fallback_order</code> from aggregate calculations.</p>
+<p>Calculations such as <code>count</code> and <code>sum</code> now remove fallback ordering where they
 already remove explicit ordering. This avoids invalid SQL on PostgreSQL,
 including <code>distinct.count</code> with a custom select.</p>
 <p><em>Kengo Johira</em></p>
 </li>
 <li>
-<p>Exclude <code>default_order</code> in <code>Relation#exists?</code>.</p>
+<p>Exclude <code>fallback_order</code> in <code>Relation#exists?</code>.</p>
 <p>Previously, <code>exists?</code> only excluded explicit <code>order</code> values, causing
-<code>default_order</code> to be retained in the query.</p>
+<code>fallback_order</code> to be retained in the query.</p>
 <p><em>Kengo Johira</em></p>
 </li>
 <li>
-<p>Decode and encode PostgreSQL <code><a href="">integer</a></code> and <code><a href="">bigint</a></code> columns in C.</p>
+<p>Decode and encode PostgreSQL <code>integer[]</code> and <code>bigint[]</code> columns in C.</p>
 <p><code>OID::Array</code> now gives pg <code>PG::TextDecoder::Integer</code> and
 <code>PG::TextEncoder::Integer</code> as element coders, so reading or writing an
 integer array no longer allocates one String per element.</p>
@@ -785,7 +862,7 @@ raising when the owner's foreign key is composite.</p>
 <p><em>Federico Carrocera</em></p>
 </li>
 <li>
-<p>Fix <code>where</code> with a <a href="Range.html" title="Range (class)"><code>Range</code></a> of value objects on a single-mapping <code>composed_of</code>
+<p>Fix <code>where</code> with a <code>Range</code> of value objects on a single-mapping <code>composed_of</code>
 attribute.</p>
 <p>Range endpoints now go through the mapping, like single values and arrays do.
 Before, they were used as-is, so both ends became <code>NULL</code>:</p>
@@ -986,7 +1063,7 @@ and constraints. They now resolve the name the way <code>::regclass</code> does,
 <p><em>Ryuta Kamizono</em></p>
 </li>
 <li>
-<p>Replace the <code>mysql5</code> fallback in <a href="ActiveRecord.html#database_cli-instance_method" title="ActiveRecord#database_cli (method)">ActiveRecord#database_cli</a> with <code>mariadb</code>.</p>
+<p>Replace the <code>mysql5</code> fallback in <code>ActiveRecord.database_cli</code> with <code>mariadb</code>.</p>
 <p><em>Ryuta Kamizono</em></p>
 </li>
 <li>
@@ -1101,7 +1178,7 @@ another column that can be nulled instead.</p>
 <p><em>Matthew Draper</em></p>
 </li>
 <li>
-<p><a href="ActiveRecord/Relation.html#update-instance_method" title="ActiveRecord::Relation#update (method)">ActiveRecord::Relation#update</a> and <code>#update!</code> no longer escape the relation
+<p><code>ActiveRecord::Relation#update</code> and <code>#update!</code> no longer escape the relation
 when given ids.</p>
 <p>Passing ids used to delegate to the model class, which looks the records up
 with an unscoped <code>find</code>:</p>
@@ -1146,7 +1223,7 @@ different table.</p>
 </li>
 <li>
 <p>The database selector middleware treats HTTP QUERY requests
-<a href='https://www.rfc-editor.org/rfc/rfc10008'>RFC 10008</a>) as reads, routing
+(<a href="https://www.rfc-editor.org/rfc/rfc10008">RFC 10008</a>) as reads, routing
 them to the replica like GET and HEAD, subject to the same
 recent-write-window primary fallback.</p>
 <p><em>Jeremy Daer</em></p>
@@ -1158,7 +1235,7 @@ attributes.</p>
 <p><em>Hammad Khan</em></p>
 </li>
 <li>
-<p>Deprecate <a href="ActiveRecord/ConnectionAdapters/DatabaseStatements.html#create-instance_method" title="ActiveRecord::ConnectionAdapters::DatabaseStatements#create (method)">ActiveRecord::ConnectionAdapters::DatabaseStatements#create</a>
+<p>Deprecate <code>ActiveRecord::ConnectionAdapters::DatabaseStatements#create</code>
 in favor of <code>#insert</code>.</p>
 <p><code>create</code> was an alias of <code>insert</code>, but it reads like a DDL statement
 (compare <code>create_table</code>, <code>create_database</code>) rather than the SQL <code>INSERT</code>
@@ -1184,7 +1261,7 @@ of its own default. Appending <code>TRADITIONAL</code> closes the gap.</p>
 <p><em>Ryuta Kamizono</em></p>
 </li>
 <li>
-<p>Change the shape of <a href="ActiveRecord/Migration/CommandRecorder.html#commands-instance_method" title="ActiveRecord::Migration::CommandRecorder#commands (method)">ActiveRecord::Migration::CommandRecorder#commands</a>.</p>
+<p>Change the shape of <code>ActiveRecord::Migration::CommandRecorder#commands</code>.</p>
 <p>Each recorded migration command is now stored as
 <code>[cmd, args, kwargs, block]</code> (4-element) instead of
 <code>[cmd, args, block]</code> (3-element) with kwargs bundled into a trailing
@@ -1232,7 +1309,7 @@ a model whose primary key is not named <code>id</code>.</p>
 <p><em>Ryuta Kamizono</em></p>
 </li>
 <li>
-<p>Make <a href="ActiveRecord/Migration/CommandRecorder.html#record-instance_method" title="ActiveRecord::Migration::CommandRecorder#record (method)">ActiveRecord::Migration::CommandRecorder#record</a> and
+<p>Make <code>ActiveRecord::Migration::CommandRecorder#record</code> and
 <code>#inverse_of</code> private.</p>
 <p>These are internal APIs. Callers should use the public migration
 methods (<code>create_table</code>, <code>add_column</code>, etc.) directly to record
@@ -1302,7 +1379,7 @@ the same SQL regardless of what is passed as <code>binds</code>.</p>
 <p><em>Ryuta Kamizono</em></p>
 </li>
 <li>
-<p>Deprecate <a href="ActiveRecord/ConnectionAdapters/TransactionState.html#fully_committed%3F-instance_method" title="ActiveRecord::ConnectionAdapters::TransactionState#fully_committed? (method)">ActiveRecord::ConnectionAdapters::TransactionState#fully_committed?</a>,
+<p>Deprecate <code>ActiveRecord::ConnectionAdapters::TransactionState#fully_committed?</code>,
 <code>#fully_rolledback?</code>, <code>#fully_completed?</code>, and <code>#nullify!</code>.</p>
 <p>These methods are no longer used by the framework. Use <code>#committed?</code>,
 <code>#rolledback?</code>, and <code>#completed?</code> to inspect the transaction state instead.</p>
@@ -1479,12 +1556,12 @@ deleting every row in the table instead of only the rows that satisfy the
 <p><em>Kenta Ishizaki</em></p>
 </li>
 <li>
-<p>Fix <a href="ActiveRecord/Relation.html#cache_key-instance_method" title="ActiveRecord::Relation#cache_key (method)">ActiveRecord::Relation#cache_key</a> / <code>cache_version</code> for a loaded collection
+<p>Fix <code>ActiveRecord::Relation#cache_key</code> / <code>cache_version</code> for a loaded collection
 containing a record without a timestamp.</p>
 <p><em>Kenta Ishizaki</em></p>
 </li>
 <li>
-<p>Fix <a href="ActiveRecord/MessagePack.html" title="ActiveRecord::MessagePack (module)"><code>::ActiveRecord::MessagePack</code></a> serialization raising <code>NoMethodError</code>
+<p>Fix <code>ActiveRecord::MessagePack</code> serialization raising <code>NoMethodError</code>
 for any record with a populated <code>time</code> column, which made such records
 uncacheable through the MessagePack cache serializer.</p>
 <p><em>Kenta Ishizaki</em></p>
@@ -1618,13 +1695,14 @@ server version.</p>
 <p><em>Hartley McGuire</em></p>
 </li>
 <li>
-<p>Add <code>#default_order</code> query method and association option which can be used to order records when no other order is specified.</p>
+<p>Add <code>#fallback_order</code> and the <code>fallback_order:</code> association option to order
+records when the relation has no explicit order.</p>
 <p>This extends the functionality offered by <code>#implicit_order_column</code> to scopes and associations.</p>
 <p>Usage:</p>
 <pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Post</span> <span class='op'>&lt;</span> <span class='const'>ApplicationRecord</span>
-  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span><span class='comma'>,</span> <span class='label'>default_order:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_likes'>likes</span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span><span class='comma'>,</span> <span class='label'>fallback_order:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_likes'>likes</span>
   <span class='comment'># .. or ..
-</span>  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span><span class='comma'>,</span> <span class='tlambda'>-&gt;</span> <span class='tlambeg'>{</span> <span class='id identifier rubyid_default_order'>default_order</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_likes'>likes</span>) }
+</span>  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span><span class='comma'>,</span> <span class='tlambda'>-&gt;</span> <span class='tlambeg'>{</span> <span class='id identifier rubyid_fallback_order'>fallback_order</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_likes'>likes</span>) }
 <span class='kw'>end</span>
 
 <span class='id identifier rubyid_post'>post</span> <span class='op'>=</span> <span class='const'>Post</span>.<span class='id identifier rubyid_first'>first</span>
@@ -1634,7 +1712,7 @@ server version.</p>
 <p><em>Dan Ungureanu</em></p>
 </li>
 <li>
-<p>Raise <a href="ActiveRecord/MultiparameterAssignmentErrors.html" title="ActiveRecord::MultiparameterAssignmentErrors (class)"><code>::ActiveRecord::MultiparameterAssignmentErrors</code></a> instead of <code>NoMethodError</code>
+<p>Raise <code>ActiveRecord::MultiparameterAssignmentErrors</code> instead of <code>NoMethodError</code>
 when assigning a malformed multiparameter attribute name.</p>
 <p>A key routed to the multiparameter code path but missing a closing parenthesis
 (e.g. <code>&quot;written_on(&quot;</code>) used to crash with <code>NoMethodError: undefined method 'first' for nil</code> inside <code>find_parameter_position</code>. It now raises the same
@@ -1763,7 +1841,7 @@ and referencing tables in arbitrary order) and then re-enable it.</p>
 <p><em>fatkodima</em></p>
 </li>
 <li>
-<p>Fix <a href="ActiveRecord/QueryMethods.html#in_order_of-instance_method" title="ActiveRecord::QueryMethods#in_order_of (method)">ActiveRecord::QueryMethods#in_order_of</a> when passing an out-of-range <a href="Integer.html" title="Integer (class)"><code>Integer</code></a></p>
+<p>Fix <code>ActiveRecord::QueryMethods#in_order_of</code> when passing an out-of-range <a href="Integer.html" title="Integer (class)"><code>Integer</code></a></p>
 <p>To match the behavior of the <code>Enumerable</code> version, <code>in_order_of</code> now ignores an out-of-range Integer.</p>
 <p><em>tejanium</em></p>
 </li>
@@ -1773,7 +1851,7 @@ and referencing tables in arbitrary order) and then re-enable it.</p>
 <p><em>Bert McCutchen</em></p>
 </li>
 <li>
-<p>Deprecated <a href="ActiveRecord/ConnectionAdapters/Column.html#auto_populated%3F-instance_method" title="ActiveRecord::ConnectionAdapters::Column#auto_populated? (method)">ActiveRecord::ConnectionAdapters::Column#auto_populated?</a> in favor of
+<p>Deprecated <code>ActiveRecord::ConnectionAdapters::Column#auto_populated?</code> in favor of
 <code>auto_populated_on_insert?</code></p>
 <p><em>Rafael Mendonça França</em></p>
 </li>
@@ -1946,7 +2024,7 @@ column operations (<code>add_column</code>, <code>remove_column</code>, <code>ch
 are performed, enabling online schema changes without blocking reads or writes.</p>
 <pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_add_index'>add_index</span> <span class='symbeg'>:</span><span class='id identifier rubyid_users'>users</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_email'>email</span><span class='comma'>,</span> <span class='label'>algorithm:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_inplace'>inplace</span><span class='comma'>,</span> <span class='label'>lock:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_none'>none</span>
 <span class='id identifier rubyid_remove_index'>remove_index</span> <span class='symbeg'>:</span><span class='id identifier rubyid_users'>users</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_email'>email</span><span class='comma'>,</span> <span class='label'>algorithm:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_inplace'>inplace</span><span class='comma'>,</span> <span class='label'>lock:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_none'>none</span>
-<span class='id identifier rubyid_add_column'>add_column</span> <span class='symbeg'>:</span><span class='id identifier rubyid_users'>users</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_name'>name</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_string'>string</span><span class='comma'>,</span> <span class='label'>algorithm:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_instant'>instant</span><span class='comma'>,</span> <span class='label'>lock:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_none'>none</span>
+<span class='id identifier rubyid_add_column'>add_column</span> <span class='symbeg'>:</span><span class='id identifier rubyid_users'>users</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_name'>name</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_string'>string</span><span class='comma'>,</span> <span class='label'>algorithm:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_instant'>instant</span>
 <span class='id identifier rubyid_change_column'>change_column</span> <span class='symbeg'>:</span><span class='id identifier rubyid_users'>users</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_name'>name</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_string'>string</span><span class='comma'>,</span> <span class='label'>null:</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='label'>algorithm:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_inplace'>inplace</span><span class='comma'>,</span> <span class='label'>lock:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_none'>none</span>
 <span class='id identifier rubyid_remove_column'>remove_column</span> <span class='symbeg'>:</span><span class='id identifier rubyid_users'>users</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_name'>name</span><span class='comma'>,</span> <span class='label'>algorithm:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_inplace'>inplace</span><span class='comma'>,</span> <span class='label'>lock:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_none'>none</span>
 <span class='id identifier rubyid_rename_column'>rename_column</span> <span class='symbeg'>:</span><span class='id identifier rubyid_users'>users</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_name'>name</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_full_name'>full_name</span><span class='comma'>,</span> <span class='label'>algorithm:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_inplace'>inplace</span><span class='comma'>,</span> <span class='label'>lock:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_none'>none</span></code></pre>
@@ -1984,7 +2062,7 @@ level or skipping transaction creation when one is already open.</p>
 <p><em>fatkodima</em></p>
 </li>
 <li>
-<p>Speedup <a href="ActiveRecord/Migration.html#maintain_test_schema!-class_method" title="ActiveRecord::Migration.maintain_test_schema! (method)">ActiveRecord::Migration.maintain_test_schema!</a> when using multiple databases.</p>
+<p>Speedup <code>ActiveRecord::Migration.maintain_test_schema!</code> when using multiple databases.</p>
 <p>Previously, Active Record would inefficiently connect twice to each database, now it only
 connects once per database to reverify the schema.</p>
 <p><em>Iliana Hadzhiatanasova</em></p>
@@ -2022,7 +2100,7 @@ internal methods:</p>
 </li>
 <li>
 <p>Fix bug when <code>current_transaction.isolation</code> would not have been reset in test env.</p>
-<p>Additionally, extending the change in<a href='https://github.com/rails/rails/pull/55549'>#55549</a>
+<p>Additionally, extending the change in <a href="https://github.com/rails/rails/pull/55549">#55549</a>
 to handle <code>requires_new: true</code>.</p>
 <p><em>Kir Shatrov</em></p>
 </li>
@@ -2123,7 +2201,7 @@ the following error:</p>
 <p>This is frustrating when working in development where the database may be
 dropped frequently.</p>
 <p>PostgreSQL 13 added the <code>FORCE</code> option to the <code>DROP DATABASE</code> statement
-<a href='https://www.postgresql.org/docs/current/sql-dropdatabase.html'>PostgreSQL docs</a>)
+(<a href="https://www.postgresql.org/docs/current/sql-dropdatabase.html">PostgreSQL docs</a>)
 which automatically disconnects clients before dropping the database.
 This option is automatically enabled for supported PostgreSQL versions.</p>
 <p><em>Steven Webb</em></p>
@@ -2166,7 +2244,7 @@ SQLite3Adapter will create the parent directory if it does not exist.</p>
 <p><em>Mike Dalessio</em></p>
 </li>
 </ul>
-<p>Please check<a href='https://github.com/rails/rails/blob/8-1-stable/activerecord/CHANGELOG.md'>8-1-stable</a> for previous changes.</p>
+<p>Please check [8-1-stable]) for previous changes.</p>
 <div id='footer'></div>
 </div> <!-- content  -->
 </div> <!-- y_main   -->
