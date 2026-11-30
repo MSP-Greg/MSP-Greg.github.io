@@ -122,13 +122,63 @@ consult the index to detect issues that span multiple files.</p>
 </ol>
 </div>
 <div class="paragraph">
-<p>If <code>UseProjectIndex</code> is <code>true</code> but the <code>rubydex</code> gem is not installed, or the running Ruby
-is older than the version <code>rubydex</code> supports, RuboCop prints a warning and falls back to
-its standard file-local behavior.</p>
+<p>If <code>UseProjectIndex</code> is <code>true</code> but the <code>rubydex</code> gem is not installed or is too old, or the
+running Ruby is older than the version <code>rubydex</code> supports, RuboCop prints a warning and falls
+back to its standard file-local behavior.</p>
 </div>
 <div class="paragraph">
-<p>The integration requires Ruby 3.2 or later. On Ruby 3.1 and older, &lt;code&gt;AllCops/UseProjectIndex&lt;/code&gt;
-has no effect even if set to <code>true</code>.</p>
+<p>The integration requires Ruby 3.2 or later and <code>rubydex</code> 0.4.0 or later. On Ruby 3.1 and older,
+&lt;code&gt;AllCops/UseProjectIndex&lt;/code&gt; has no effect even if set to <code>true</code>.</p>
+</div>
+<div class="paragraph">
+<p>When the index is in use, &lt;code&gt;rubocop -V&lt;/code&gt; shows the <code>rubydex</code> version:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-sh" data-lang="sh">$ rubocop -V
+1.93.0 (using Parser 3.3.10.0, rubocop-ast 1.54.0, analyzing as Ruby 3.4, running on ruby 3.4.8) +Rubydex 0.4.4 [arm64-darwin24]</code></pre>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_core_and_standard_library_definitions">Core and standard library definitions</h3>
+<div class="paragraph">
+<p>The index always includes the RBS signature files of Ruby&#8217;s core and standard library,
+taken from the <code>rbs</code> gem of the bundle, or else the newest one installed. <code>rbs</code> ships with
+Ruby and does not have to be part of the bundle. Without the signatures the index knows that <code>Object</code>, <code>Module</code> and
+<code>Class</code> exist but not what they define, so it cannot tell an unknown name from a core one:
+<code>Foo.new</code> would find no <code>Class#new</code> and keep walking into <code>Object</code>'s instance methods,
+where any top-level &lt;code&gt;def new&lt;/code&gt; in the project would answer the lookup. When no <code>rbs</code>
+installation can be found, indexing proceeds without them.</p>
+</div>
+<div class="paragraph">
+<p>A signature declares a method or a constant, it does not define one, and signatures are
+curated rather than derived from the implementation. Cops use them to recognize a name,
+never as the full picture of a class:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>&lt;code&gt;Lint/DuplicateMethods&lt;/code&gt; and &lt;code&gt;Lint/ConstantReassignment&lt;/code&gt; never point at an <code>.rbs</code> file.
+Monkey patching a core method is not a duplicate definition.</p>
+</li>
+<li>
+<p>&lt;code&gt;Lint/NameTypo&lt;/code&gt; does not spell-check against a namespace declared in signatures, or one
+that inherits from it, since a name missing from them is not evidence of a typo.</p>
+</li>
+<li>
+<p>&lt;code&gt;Lint/ArgumentMismatch&lt;/code&gt; and &lt;code&gt;Lint/SuperArgumentMismatch&lt;/code&gt; only check methods defined in
+Ruby source.</p>
+</li>
+<li>
+<p>&lt;code&gt;Lint/MissingSuper&lt;/code&gt; still asks for <code>super</code> in a subclass of a core or standard library
+class.</p>
+</li>
+<li>
+<p>&lt;code&gt;Style/RedundantConstantBase&lt;/code&gt; keeps the &lt;code&gt;::&lt;/code&gt; in front of a constant known only from
+signatures.</p>
+</li>
+</ul>
+</div>
 </div>
 <div class="sect2">
 <h3 id="_indexing_gem_sources">Indexing gem sources</h3>
@@ -267,6 +317,10 @@ enclosing class and its whole ancestry are resolved in the index.</p>
 </div>
 <div class="paragraph">
 <p>Index-aware cops automatically pick up the index whenever it is built; no per-cop opt-in is required.</p>
+</div>
+<div class="paragraph">
+<p>Cops from extensions and custom cops can use the index too.
+See <a href="development.html#using-the-project-index">Using the project index</a>.</p>
 </div>
 </div>
 </div>
