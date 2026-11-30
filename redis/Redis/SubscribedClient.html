@@ -171,9 +171,21 @@ long a cross-thread write can wait for the monitor.</p>
   </li>
   <li>
     <span class='summary_signature prot'>
-      <a href="#guarded_read-instance_method" title="#guarded_read (instance method)">#<strong>guarded_read</strong>(slice)  </a>
+      <a href="#data_ready%3F-instance_method" title="#data_ready? (instance method)">#<strong>data_ready?</strong>(slice)  &#x21d2; Boolean </a>
     </span>
     <span class='note title protected'>protected</span>
+    <div class='summary_desc'>
+      <div class='inline'><p>true/false once the wait is over; nil when the driver gives no way to tell (hiredis exposes no socket), or the socket is gone and the read itself should raise the mapped error.</p></div>
+    </div>
+  </li>
+  <li>
+    <span class='summary_signature prot'>
+      <a href="#guarded_read-instance_method" title="#guarded_read (instance method)">#<strong>guarded_read</strong>(timeout)  </a>
+    </span>
+    <span class='note title protected'>protected</span>
+    <div class='summary_desc'>
+      <div class='inline'><p>A driver read that times out partway through a message cannot be resumed, so only the wait for data is sliced; once bytes are there the message is read whole, with the caller's timeout (0 blocks).</p></div>
+    </div>
   </li>
   <li>
     <span class='summary_signature prot'>
@@ -296,22 +308,74 @@ long a cross-thread write can wait for the monitor.</p>
 </div>
 </section>
 
-<section class='method_details' id="guarded_read-instance_method">
+<section class='method_details' id="data_ready?-instance_method">
   <h3 class='signature prot'>
-    #<strong>guarded_read</strong>(slice)   <span class="extras">(<span class='prot'>protected</span>)</span>
+    #<strong>data_ready?</strong>(slice)  &#x21d2; <code>Boolean</code>  <span class="extras">(<span class='prot'>protected</span>)</span>
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/redis/redis-rb/blob/master/lib/redis/subscribe.rb#L139-L145'>GitHub</a>&#8202;]</span>
+<div class='docstring'>
+  <div class='discussion'>
+    <p>true/false once the wait is over; nil when the driver gives no way to
+tell (hiredis exposes no socket), or the socket is gone and the read
+itself should raise the mapped error.</p>
+  </div>
+</div>
+<div class='tags'>
+  
+</div>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/redis/redis-rb/blob/master/lib/redis/subscribe.rb#L154-L166'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='139' data-end='145'></pre>
+  <pre class='lines_num' data-start='154' data-end='166'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'lib/redis/subscribe.rb', line 139</span></pre>
+<pre><span class='info file'># File 'lib/redis/subscribe.rb', line 154</span></pre>
 <pre class='code ruby'>
 
-<span class='kw'>def</span> <span class='id identifier rubyid_guarded_read'>guarded_read</span>(<span class='id identifier rubyid_slice'>slice</span>)
+<span class='kw'>def</span> <span class='id identifier rubyid_data_ready?'>data_ready?</span>(<span class='id identifier rubyid_slice'>slice</span>)
+  <span class='id identifier rubyid_io'>io</span> <span class='op'>=</span> <span class='ivar'>@client</span>.<span class='id identifier rubyid_instance_variable_get'>instance_variable_get</span>(<span class='symbeg'>:</span><span class='ivar'>@raw_connection</span>)<span class='op'>&amp;.</span><span class='id identifier rubyid_instance_variable_get'>instance_variable_get</span>(<span class='symbeg'>:</span><span class='ivar'>@io</span>)
+  <span class='kw'>return</span> <span class='kw'>unless</span> <span class='id identifier rubyid_io'>io</span>.<span class='id identifier rubyid_is_a?'>is_a?</span>(<span class='op'>::</span><span class='const'>RedisClient</span><span class='op'>::</span><span class='const'>RubyConnection</span><span class='op'>::</span><span class='const'>BufferedIO</span>)
+  <span class='kw'>return</span> <span class='kw'>true</span> <span class='kw'>if</span> <span class='id identifier rubyid_io'>io</span>.<span class='id identifier rubyid_instance_variable_get'>instance_variable_get</span>(<span class='symbeg'>:</span><span class='ivar'>@offset</span>) <span class='op'>&lt;</span> <span class='id identifier rubyid_io'>io</span>.<span class='id identifier rubyid_instance_variable_get'>instance_variable_get</span>(<span class='symbeg'>:</span><span class='ivar'>@buffer</span>).<span class='id identifier rubyid_bytesize'>bytesize</span>
+
+  <span class='id identifier rubyid_socket'>socket</span> <span class='op'>=</span> <span class='id identifier rubyid_io'>io</span>.<span class='id identifier rubyid_instance_variable_get'>instance_variable_get</span>(<span class='symbeg'>:</span><span class='ivar'>@io</span>)
+  <span class='comment'># OpenSSL may hold decrypted bytes the raw socket no longer reports.
+</span>  <span class='kw'>return</span> <span class='kw'>true</span> <span class='kw'>if</span> <span class='id identifier rubyid_socket'>socket</span>.<span class='id identifier rubyid_respond_to?'>respond_to?</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_pending'>pending</span>) <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_socket'>socket</span>.<span class='id identifier rubyid_pending'>pending</span> <span class='op'>&gt;</span> <span class='int'>0</span>
+
+  <span class='op'>!</span><span class='id identifier rubyid_socket'>socket</span>.<span class='id identifier rubyid_to_io'>to_io</span>.<span class='id identifier rubyid_wait_readable'>wait_readable</span>(<span class='id identifier rubyid_slice'>slice</span>).<span class='id identifier rubyid_nil?'>nil?</span>
+<span class='kw'>rescue</span> <span class='const'>IOError</span>
+  <span class='kw'>nil</span>
+<span class='kw'>end</span>
+</pre>
+  </div>
+</div>
+</section>
+
+<section class='method_details' id="guarded_read-instance_method">
+  <h3 class='signature prot'>
+    #<strong>guarded_read</strong>(timeout)   <span class="extras">(<span class='prot'>protected</span>)</span>
+  </h3>
+<div class='docstring'>
+  <div class='discussion'>
+    <p>A driver read that times out partway through a message cannot be resumed,
+so only the wait for data is sliced; once bytes are there the message is
+read whole, with the caller's timeout (0 blocks).</p>
+  </div>
+</div>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/redis/redis-rb/blob/master/lib/redis/subscribe.rb#L137-L149'>GitHub</a>&#8202;]</span>
+<div class='source_code h'>
+  <pre class='lines_num' data-start='137' data-end='149'></pre>
+  <div class='lines_code'>
+<pre><span class='info file'># File 'lib/redis/subscribe.rb', line 137</span></pre>
+<pre class='code ruby'>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_guarded_read'>guarded_read</span>(<span class='id identifier rubyid_timeout'>timeout</span>)
+  <span class='id identifier rubyid_slice'>slice</span> <span class='op'>=</span> <span class='id identifier rubyid_timeout'>timeout</span> <span class='op'>&gt;</span> <span class='int'>0</span> <span class='op'>?</span> [<span class='id identifier rubyid_timeout'>timeout</span><span class='comma'>,</span> <span class='const'><a href="#READ_SLICE-constant" title="Redis::SubscribedClient::READ_SLICE (constant)">READ_SLICE</a></span>].<span class='id identifier rubyid_min'>min</span> <span class='op'>:</span> <span class='const'><a href="#READ_SLICE-constant" title="Redis::SubscribedClient::READ_SLICE (constant)">READ_SLICE</a></span>
   <span class='ivar'>@write_monitor</span>.<span class='id identifier rubyid_synchronize'><a href="../Redis.html#synchronize-instance_method" title="Redis#synchronize (method)">synchronize</a></span> <span class='kw'>do</span>
     <span class='id identifier rubyid_raise'>raise</span> <span class='const'><a href="SubscriptionError.html" title="Redis::SubscriptionError (class)">SubscriptionError</a></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>This client is closed</span><span class='tstring_end'>&quot;</span></span> <span class='kw'>if</span> <span class='ivar'>@closed</span>
 
-    <span class='ivar'>@client</span>.<span class='id identifier rubyid_next_event'><a href="#next_event-instance_method" title="Redis::SubscribedClient#next_event (method)">next_event</a></span>(<span class='id identifier rubyid_slice'>slice</span>)
+    <span class='kw'>case</span> <span class='id identifier rubyid_data_ready?'><a href="#data_ready%3F-instance_method" title="Redis::SubscribedClient#data_ready? (method)">data_ready?</a></span>(<span class='id identifier rubyid_slice'>slice</span>)
+    <span class='kw'>when</span> <span class='kw'>true</span> <span class='kw'>then</span> <span class='ivar'>@client</span>.<span class='id identifier rubyid_next_event'><a href="#next_event-instance_method" title="Redis::SubscribedClient#next_event (method)">next_event</a></span>(<span class='id identifier rubyid_timeout'>timeout</span>)
+    <span class='comment'># hiredis: the read itself is sliced, so a message arriving in parts
+</span>    <span class='comment'># more than a slice apart still breaks there.
+</span>    <span class='kw'>when</span> <span class='kw'>nil</span> <span class='kw'>then</span> <span class='ivar'>@client</span>.<span class='id identifier rubyid_next_event'><a href="#next_event-instance_method" title="Redis::SubscribedClient#next_event (method)">next_event</a></span>(<span class='id identifier rubyid_slice'>slice</span>)
+    <span class='kw'>end</span>
   <span class='kw'>end</span>
 <span class='kw'>end</span>
 </pre>
@@ -336,30 +400,25 @@ timed form keeps the caller's overall deadline, nil meaning &quot;no event
 within the requested timeout&quot;.</p>
   </div>
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/redis/redis-rb/blob/master/lib/redis/subscribe.rb#L119-L137'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/redis/redis-rb/blob/master/lib/redis/subscribe.rb#L119-L132'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='119' data-end='137'></pre>
+  <pre class='lines_num' data-start='119' data-end='132'></pre>
   <div class='lines_code'>
 <pre><span class='info file'># File 'lib/redis/subscribe.rb', line 119</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_next_event'>next_event</span>(<span class='id identifier rubyid_timeout'>timeout</span>)
-  <span class='kw'>if</span> <span class='id identifier rubyid_timeout'>timeout</span> <span class='op'>&gt;</span> <span class='int'>0</span>
-    <span class='id identifier rubyid_deadline'>deadline</span> <span class='op'>=</span> <span class='const'>Process</span>.<span class='id identifier rubyid_clock_gettime'>clock_gettime</span>(<span class='const'>Process</span><span class='op'>::</span><span class='const'>CLOCK_MONOTONIC</span>) <span class='op'>+</span> <span class='id identifier rubyid_timeout'>timeout</span>
-    <span class='id identifier rubyid_loop'>loop</span> <span class='kw'>do</span>
-      <span class='id identifier rubyid_writer_priority_wait'><a href="#writer_priority_wait-instance_method" title="Redis::SubscribedClient#writer_priority_wait (method)">writer_priority_wait</a></span>
+  <span class='id identifier rubyid_deadline'>deadline</span> <span class='op'>=</span> <span class='const'>Process</span>.<span class='id identifier rubyid_clock_gettime'>clock_gettime</span>(<span class='const'>Process</span><span class='op'>::</span><span class='const'>CLOCK_MONOTONIC</span>) <span class='op'>+</span> <span class='id identifier rubyid_timeout'>timeout</span> <span class='kw'>if</span> <span class='id identifier rubyid_timeout'>timeout</span> <span class='op'>&gt;</span> <span class='int'>0</span>
+  <span class='id identifier rubyid_loop'>loop</span> <span class='kw'>do</span>
+    <span class='id identifier rubyid_writer_priority_wait'><a href="#writer_priority_wait-instance_method" title="Redis::SubscribedClient#writer_priority_wait (method)">writer_priority_wait</a></span>
+    <span class='id identifier rubyid_remaining'>remaining</span> <span class='op'>=</span> <span class='int'>0</span> <span class='comment'># blocking
+</span>    <span class='kw'>if</span> <span class='id identifier rubyid_deadline'>deadline</span>
       <span class='id identifier rubyid_remaining'>remaining</span> <span class='op'>=</span> <span class='id identifier rubyid_deadline'>deadline</span> <span class='op'>-</span> <span class='const'>Process</span>.<span class='id identifier rubyid_clock_gettime'>clock_gettime</span>(<span class='const'>Process</span><span class='op'>::</span><span class='const'>CLOCK_MONOTONIC</span>)
       <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>if</span> <span class='id identifier rubyid_remaining'>remaining</span> <span class='op'>&lt;=</span> <span class='int'>0</span>
+    <span class='kw'>end</span>
 
-      <span class='id identifier rubyid_event'>event</span> <span class='op'>=</span> <span class='id identifier rubyid_guarded_read'><a href="#guarded_read-instance_method" title="Redis::SubscribedClient#guarded_read (method)">guarded_read</a></span>([<span class='id identifier rubyid_remaining'>remaining</span><span class='comma'>,</span> <span class='const'><a href="#READ_SLICE-constant" title="Redis::SubscribedClient::READ_SLICE (constant)">READ_SLICE</a></span>].<span class='id identifier rubyid_min'>min</span>)
-      <span class='kw'>return</span> <span class='id identifier rubyid_event'>event</span> <span class='kw'>if</span> <span class='id identifier rubyid_event'>event</span>
-    <span class='kw'>end</span>
-  <span class='kw'>else</span>
-    <span class='id identifier rubyid_loop'>loop</span> <span class='kw'>do</span>
-      <span class='id identifier rubyid_writer_priority_wait'><a href="#writer_priority_wait-instance_method" title="Redis::SubscribedClient#writer_priority_wait (method)">writer_priority_wait</a></span>
-      <span class='id identifier rubyid_event'>event</span> <span class='op'>=</span> <span class='id identifier rubyid_guarded_read'><a href="#guarded_read-instance_method" title="Redis::SubscribedClient#guarded_read (method)">guarded_read</a></span>(<span class='const'><a href="#READ_SLICE-constant" title="Redis::SubscribedClient::READ_SLICE (constant)">READ_SLICE</a></span>)
-      <span class='kw'>return</span> <span class='id identifier rubyid_event'>event</span> <span class='kw'>if</span> <span class='id identifier rubyid_event'>event</span>
-    <span class='kw'>end</span>
+    <span class='id identifier rubyid_event'>event</span> <span class='op'>=</span> <span class='id identifier rubyid_guarded_read'><a href="#guarded_read-instance_method" title="Redis::SubscribedClient#guarded_read (method)">guarded_read</a></span>(<span class='id identifier rubyid_remaining'>remaining</span>)
+    <span class='kw'>return</span> <span class='id identifier rubyid_event'>event</span> <span class='kw'>if</span> <span class='id identifier rubyid_event'>event</span>
   <span class='kw'>end</span>
 <span class='kw'>end</span>
 </pre>
@@ -588,11 +647,11 @@ is a hint MRI 3.2 ignores in favor of the barging re-acquirer); the bound
 means a counter defect could only throttle reads, never stop them.</p>
   </div>
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/redis/redis-rb/blob/master/lib/redis/subscribe.rb#L151-L157'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/redis/redis-rb/blob/master/lib/redis/subscribe.rb#L172-L178'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='151' data-end='157'></pre>
+  <pre class='lines_num' data-start='172' data-end='178'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'lib/redis/subscribe.rb', line 151</span></pre>
+<pre><span class='info file'># File 'lib/redis/subscribe.rb', line 172</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_writer_priority_wait'>writer_priority_wait</span>

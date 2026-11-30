@@ -64,7 +64,7 @@
 <h1 id="Contributing_to_redis_rb">Contributing to redis-rb</h1>
 <p>Thanks for your interest in contributing. This guide covers how the repository is laid out, how to run the test suite locally, and what a pull request needs before it can be merged.</p>
 <h2 id="Contributions_we_need">Contributions we need</h2>
-<p>Bug fixes, support for new <a href="Redis.html" title="Redis (class)"><code>Redis</code></a> commands, documentation improvements and test coverage are all welcome. If you are unsure where to start, look through the<a href='https://github.com/redis/redis-rb/issues'>open issues</a>; newly released <a href="Redis.html" title="Redis (class)"><code>Redis</code></a> commands that the gem does not wrap yet are a good first contribution, since the process is well documented below.</p>
+<p>Bug fixes, support for new <a href="Redis.html" title="Redis (class)"><code>Redis</code></a> commands, documentation improvements and test coverage are all welcome. If you are unsure where to start, look through the <a href="https://github.com/redis/redis-rb/issues">open issues</a>; newly released <a href="Redis.html" title="Redis (class)"><code>Redis</code></a> commands that the gem does not wrap yet are a good first contribution, since the process is well documented below.</p>
 <p>Before starting a larger feature, open an issue describing what you want to add and how it should behave. It may already be underway, or there may be design constraints worth knowing first.</p>
 <h2 id="Two_gems_one_repository">Two gems, one repository</h2>
 <p>This tree ships two gems. Keep that in mind when deciding which files a change touches:</p>
@@ -82,13 +82,13 @@
 <td><code>redis</code></td>
 <td><code>lib/</code></td>
 <td><code>redis.gemspec</code></td>
-<td>Standalone and Sentinel client, plus <a href="Redis/Distributed.html" title="Redis::Distributed (class)"><code>::Redis::Distributed</code></a> (client-side sharding)</td>
+<td>Standalone and Sentinel client, plus <code>Redis::Distributed</code> (client-side sharding)</td>
 </tr>
 <tr>
 <td><code>redis-clustering</code></td>
 <td><code>cluster/lib/</code></td>
 <td><code>cluster/redis-clustering.gemspec</code></td>
-<td><code>Redis::Cluster</code>, a thin subclass of <a href="Redis.html" title="Redis (class)"><code>Redis</code></a> built on <code>redis-cluster-client</code></td>
+<td><code>Redis::Cluster</code>, a thin subclass of <code>Redis</code> built on <code>redis-cluster-client</code></td>
 </tr>
 </tbody>
 </table>
@@ -121,9 +121,9 @@ docker compose --profile all down -v
 <h2 id="Running_tests">Running tests</h2>
 <p><code>BUNDLE_GEMFILE=cluster/Gemfile bundle exec rake test</code> runs five Minitest groups defined in the <code>Rakefile</code>. The first four also work under the root bundle:</p>
 <pre class="code sh"><code class="sh">bundle exec rake test:redis         # lib/redis core
-bundle exec rake test:distributed   # {Redis::Distributed}
+bundle exec rake test:distributed   # Redis::Distributed
 bundle exec rake test:sentinel      # Sentinel mode
-bundle exec rake test:modules       # module commands (JSON.*, {FT.*}, ...)
+bundle exec rake test:modules       # module commands (JSON.*, FT.*, ...)
 BUNDLE_GEMFILE=cluster/Gemfile bundle exec rake test:cluster   # cluster gem
 </code></pre>
 <p>The cluster group must run with <code>BUNDLE_GEMFILE=cluster/Gemfile</code>; the root bundle does not include <code>redis-cluster-client</code>.</p>
@@ -180,22 +180,22 @@ BUNDLE_GEMFILE=cluster/Gemfile bundle exec rake test:cluster TEST=cluster/test/c
 <h2 id="Adding_a_new_Redis_command">Adding a new Redis command</h2>
 <p>This is the most common contribution, so it has its own end-to-end guide: <code>specs/adding-commands.md</code>. The short version:</p>
 <ol>
-<li>Add a method to the matching module under <code>lib/redis/commands/<category>.rb</code> that builds the argument array and calls <code>send_command</code>. Because <a href="Redis/Commands.html" title="Redis::Commands (module)"><code>::Redis::Commands</code></a> is mixed into <a href="Redis.html" title="Redis (class)"><code>Redis</code></a>, <a href="Redis/PipelinedConnection.html" title="Redis::PipelinedConnection (class)"><code>::Redis::PipelinedConnection</code></a> and <code>Redis::Cluster</code>, the method is immediately available in direct calls, pipelines, transactions and cluster mode.</li>
+<li>Add a method to the matching module under <code>lib/redis/commands/&lt;category&gt;.rb</code> that builds the argument array and calls <code>send_command</code>. Because <code>Redis::Commands</code> is mixed into <code>Redis</code>, <code>Redis::PipelinedConnection</code> and <code>Redis::Cluster</code>, the method is immediately available in direct calls, pipelines, transactions and cluster mode.</li>
 <li>If the reply needs reshaping into idiomatic Ruby, reuse one of the lambdas at the top of <code>lib/redis/commands.rb</code> (<code>Boolify</code>, <code>Hashify</code>, <code>Floatify</code>, ...) or add one. Lambdas must accept both the RESP2 and RESP3 wire shape and return the same Ruby value. Do not coerce inside the command method itself.</li>
-<li>Add a corresponding method to <code>lib/redis/distributed.rb</code>. <a href="Redis/Distributed.html" title="Redis::Distributed (class)"><code>::Redis::Distributed</code></a> does <strong>not</strong> include <code>Commands</code>; every method is defined explicitly so it can route by key. Multi-key commands whose keys may land on different nodes raise <code>CannotDistribute</code>.</li>
+<li>Add a corresponding method to <code>lib/redis/distributed.rb</code>. <code>Redis::Distributed</code> does <strong>not</strong> include <code>Commands</code>; every method is defined explicitly so it can route by key. Multi-key commands whose keys may land on different nodes raise <code>CannotDistribute</code>.</li>
 <li>Check whether <code>Redis::Cluster</code> needs anything. Routing is the driver's job, so usually nothing. If the driver's default routing is wrong, fix it through <code>DEFAULT_COMMAND_ROUTINGS</code> in <code>cluster/lib/redis/cluster.rb</code>, not by enumerating nodes in Ruby.</li>
 <li>Write Yard docstrings (<code>@param</code>, <code>@return</code>, <code>@example</code>) in the same style as the neighbouring methods.</li>
 <li>Add tests: a shared lint module under <code>test/lint/</code> where the behaviour is identical across clients, and per-client test files under <code>test/redis/</code>, <code>test/distributed/</code> and <code>cluster/test/</code>. Gate with <code>target_version</code> if the command is newer than Redis 7.2.</li>
 </ol>
 <p>Follow the local conventions in the file you are editing: symbols for the command verb (<code>[:incr, key]</code>), explicit coercion for numeric arguments (<code>Integer(x)</code>, <code>Float(x)</code>), keyword arguments for optional flags.</p>
 <h3 id="AI_assisted_contributions">AI-assisted contributions</h3>
-<p>The repository ships a Claude Code skill, <code>.claude/skills/add-new-command</code>, that walks through the checklist above from a command specification in <code>command_specs/</code>. You can invoke it as <code>/add-new-command <COMMAND></code> from Claude Code. It is a convenience, not a requirement, and its output is held to the same review standard as hand-written code.</p>
+<p>The repository ships a Claude Code skill, <code>.claude/skills/add-new-command</code>, that walks through the checklist above from a command specification in <code>command_specs/</code>. You can invoke it as <code>/add-new-command &lt;COMMAND&gt;</code> from Claude Code. It is a convenience, not a requirement, and its output is held to the same review standard as hand-written code.</p>
 <h2 id="Pull_request_checklist">Pull request checklist</h2>
 <p>Before opening a PR:</p>
 <ul>
 <li>[ ] <code>bundle exec rubocop</code> passes.</li>
 <li>[ ] The affected test groups pass locally under <code>PROTOCOL=3</code> and <code>PROTOCOL=2</code>.</li>
-<li>[ ] New commands are implemented for <a href="Redis.html" title="Redis (class)"><code>Redis</code></a>, <a href="Redis/Distributed.html" title="Redis::Distributed (class)"><code>::Redis::Distributed</code></a> and work on <code>Redis::Cluster</code>, with tests for each (or an explanation of why one client is excluded).</li>
+<li>[ ] New commands are implemented for <code>Redis</code>, <code>Redis::Distributed</code> and work on <code>Redis::Cluster</code>, with tests for each (or an explanation of why one client is excluded).</li>
 <li>[ ] Public methods have Yard docstrings.</li>
 <li>[ ] No unrelated changes, reformatting or version bumps. Maintainers bump <code>lib/redis/version.rb</code> and update <code>CHANGELOG.md</code> at release time.</li>
 <li>[ ] The PR description says what changed and why, and links the issue it closes if there is one.</li>
@@ -205,7 +205,7 @@ BUNDLE_GEMFILE=cluster/Gemfile bundle exec rake test:cluster TEST=cluster/test/c
 <p>Maintainers look at pull requests regularly and will leave feedback as soon as they can. Please respond to review comments within two weeks; PRs without activity after that may be closed, and you are welcome to reopen them when you have time.</p>
 <h2 id="Reporting_bugs">Reporting bugs</h2>
 <h3 id="Security_vulnerabilities">Security vulnerabilities</h3>
-<p>Do <strong>not</strong> open a public issue for a security problem. Report it through the<a href='mailto:security#Redis_Vulnerability_Disclosure_Program_https_redis_io_redis_responsible_vulnerability_disclosure_or_email_security_redis_com'>Redis Vulnerability Disclosure Program](<a href="https://redis.io/redis-responsible-vulnerability-disclosure/">https://redis.io/redis-responsible-vulnerability-disclosure/</a>) or email [security@redis.com</a>.</p>
+<p>Do <strong>not</strong> open a public issue for a security problem. Report it through the <a href="https://redis.io/redis-responsible-vulnerability-disclosure/">Redis Vulnerability Disclosure Program</a> or email <a href="mailto:security@redis.com">security@redis.com</a>.</p>
 <h3 id="Everything_else">Everything else</h3>
 <p>When filing an issue, include:</p>
 <ol>
@@ -217,9 +217,9 @@ BUNDLE_GEMFILE=cluster/Gemfile bundle exec rake test:cluster TEST=cluster/test/c
 <li>What you expected to see, and what you saw instead, including the full exception and backtrace.</li>
 </ol>
 <h2 id="Suggesting_a_feature">Suggesting a feature</h2>
-<p>Check the issue list first; someone may already have proposed it, or it may have been declined with reasoning. If not, open an issue describing the feature and how it should behave from the caller's point of view. For new Redis commands, a link to the command's page on<a href='https://redis.io/commands/'>redis.io</a> is enough.</p>
+<p>Check the issue list first; someone may already have proposed it, or it may have been declined with reasoning. If not, open an issue describing the feature and how it should behave from the caller's point of view. For new Redis commands, a link to the command's page on <a href="https://redis.io/commands/">redis.io</a> is enough.</p>
 <h2 id="License">License</h2>
-<p>By contributing you agree that your contributions are licensed under the<a href='LICENSE'>MIT license</a> that covers the project.</p>
+<p>By contributing you agree that your contributions are licensed under the <a href="LICENSE">MIT license</a> that covers the project.</p>
 <div id='footer'></div>
 </div> <!-- content  -->
 </div> <!-- y_main   -->
