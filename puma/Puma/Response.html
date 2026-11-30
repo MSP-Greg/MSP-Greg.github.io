@@ -141,7 +141,7 @@ Also fixes max size of chunked file body read.</p>
     <div class='docstring'>
   <div class='discussion'>
     <p>File body: smaller bodies are combined with io_buffer, then written to
-socket.  Larger bodies are written separately using <code>copy_stream</code></p>
+socket. Larger bodies are written separately in chunks.</p>
   </div>
 </div>
     <a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/response.rb#L24-L24'># File 'lib/puma/response.rb', line 24</a>    <pre class='code ruby'><span class='int'>1_024</span> <span class='op'>*</span> <span class='int'>64</span></pre>
@@ -323,7 +323,7 @@ exceeds value, they are written to the socket.</p>
   </li>
   <li>
     <span class='summary_signature priv nodoc'>
-      <a href="#str_headers-instance_method" title="#str_headers (instance method)">#<strong>str_headers</strong>(env, status, headers, res_body, io_buffer, force_keep_alive)  &#x21d2; Hash </a>
+      <a href="#str_headers-instance_method" title="#str_headers (instance method)">#<strong>str_headers</strong>(env, status, headers, io_buffer, force_keep_alive)  &#x21d2; Hash </a>
     </span>
     <span class='note title private'>private</span>
     <div class='summary_desc'>
@@ -372,6 +372,10 @@ Accumulates <code>body</code> items into <code>io_buffer</code>, then writes to 
     <span class='name'>chunked</span>
     <span class='type'>(<code>Boolean</code>)</span>
   </li>
+  <li>
+    <span class='name'>content_length</span>
+    <span class='type'>(<code>Integer</code>, <code>nil</code>)</span>
+  </li>
 </ul>
 <p class='tag_title'>Raises:</p>
 <ul class='raise'>
@@ -381,31 +385,24 @@ Accumulates <code>body</code> items into <code>io_buffer</code>, then writes to 
 </ul>
 
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/response.rb#L299-L386'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/response.rb#L298-L378'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='299' data-end='386'></pre>
+  <pre class='lines_num' data-start='298' data-end='378'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'lib/puma/response.rb', line 299</span></pre>
+<pre><span class='info file'># File 'lib/puma/response.rb', line 298</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_fast_write_response'>fast_write_response</span>(<span class='id identifier rubyid_socket'>socket</span><span class='comma'>,</span> <span class='id identifier rubyid_body'>body</span><span class='comma'>,</span> <span class='id identifier rubyid_io_buffer'>io_buffer</span><span class='comma'>,</span> <span class='id identifier rubyid_chunked'>chunked</span><span class='comma'>,</span> <span class='id identifier rubyid_content_length'>content_length</span>)
-  <span class='kw'>if</span> <span class='id identifier rubyid_body'>body</span>.<span class='id identifier rubyid_is_a?'>is_a?</span>(<span class='op'>::</span><span class='const'>File</span>) <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_body'>body</span>.<span class='id identifier rubyid_respond_to?'>respond_to?</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_read'>read</span>)
-    <span class='kw'>if</span> <span class='id identifier rubyid_chunked'>chunked</span>  <span class='comment'># would this ever happen?
-</span>      <span class='kw'>while</span> <span class='id identifier rubyid_chunk'>chunk</span> <span class='op'>=</span> <span class='id identifier rubyid_body'>body</span>.<span class='id identifier rubyid_read'>read</span>(<span class='const'><a href="#BODY_LEN_MAX-constant" title="Puma::Response::BODY_LEN_MAX (constant)">BODY_LEN_MAX</a></span>)
-        <span class='id identifier rubyid_io_buffer'>io_buffer</span>.<span class='id identifier rubyid_append'>append</span> <span class='id identifier rubyid_chunk'>chunk</span>.<span class='id identifier rubyid_bytesize'>bytesize</span>.<span class='id identifier rubyid_to_s'>to_s</span>(<span class='int'>16</span>)<span class='comma'>,</span> <span class='const'><a href="Const.html#LINE_END-constant" title="Puma::Const::LINE_END (constant)">LINE_END</a></span><span class='comma'>,</span> <span class='id identifier rubyid_chunk'>chunk</span><span class='comma'>,</span> <span class='const'><a href="Const.html#LINE_END-constant" title="Puma::Const::LINE_END (constant)">LINE_END</a></span>
-      <span class='kw'>end</span>
-      <span class='id identifier rubyid_fast_write_str'><a href="#fast_write_str-instance_method" title="Puma::Response#fast_write_str (method)">fast_write_str</a></span> <span class='id identifier rubyid_socket'>socket</span><span class='comma'>,</span> <span class='const'><a href="Const.html#CLOSE_CHUNKED-constant" title="Puma::Const::CLOSE_CHUNKED (constant)">CLOSE_CHUNKED</a></span>
+  <span class='kw'>if</span> <span class='id identifier rubyid_body'>body</span>.<span class='id identifier rubyid_is_a?'>is_a?</span>(<span class='op'>::</span><span class='const'>File</span>) <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_content_length'>content_length</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_body'>body</span>.<span class='id identifier rubyid_respond_to?'>respond_to?</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_read'>read</span>)
+    <span class='kw'>if</span> <span class='id identifier rubyid_content_length'>content_length</span> <span class='op'>&lt;=</span> <span class='const'><a href="#IO_BODY_MAX-constant" title="Puma::Response::IO_BODY_MAX (constant)">IO_BODY_MAX</a></span>
+      <span class='id identifier rubyid_io_buffer'>io_buffer</span>.<span class='id identifier rubyid_write'>write</span> <span class='id identifier rubyid_body'>body</span>.<span class='id identifier rubyid_read'>read</span>(<span class='id identifier rubyid_content_length'>content_length</span>)
+      <span class='id identifier rubyid_fast_write_str'><a href="#fast_write_str-instance_method" title="Puma::Response#fast_write_str (method)">fast_write_str</a></span> <span class='id identifier rubyid_socket'>socket</span><span class='comma'>,</span> <span class='id identifier rubyid_io_buffer'>io_buffer</span>.<span class='id identifier rubyid_read_and_reset'>read_and_reset</span>
     <span class='kw'>else</span>
-      <span class='kw'>if</span> <span class='id identifier rubyid_content_length'>content_length</span> <span class='op'>&lt;=</span> <span class='const'><a href="#IO_BODY_MAX-constant" title="Puma::Response::IO_BODY_MAX (constant)">IO_BODY_MAX</a></span>
-        <span class='id identifier rubyid_io_buffer'>io_buffer</span>.<span class='id identifier rubyid_write'>write</span> <span class='id identifier rubyid_body'>body</span>.<span class='id identifier rubyid_read'>read</span>(<span class='id identifier rubyid_content_length'>content_length</span>)
-        <span class='id identifier rubyid_fast_write_str'><a href="#fast_write_str-instance_method" title="Puma::Response#fast_write_str (method)">fast_write_str</a></span> <span class='id identifier rubyid_socket'>socket</span><span class='comma'>,</span> <span class='id identifier rubyid_io_buffer'>io_buffer</span>.<span class='id identifier rubyid_read_and_reset'>read_and_reset</span>
-      <span class='kw'>else</span>
-        <span class='id identifier rubyid_fast_write_str'><a href="#fast_write_str-instance_method" title="Puma::Response#fast_write_str (method)">fast_write_str</a></span> <span class='id identifier rubyid_socket'>socket</span><span class='comma'>,</span> <span class='id identifier rubyid_io_buffer'>io_buffer</span>.<span class='id identifier rubyid_read_and_reset'>read_and_reset</span>
-        <span class='id identifier rubyid_remaining'>remaining</span> <span class='op'>=</span> <span class='id identifier rubyid_content_length'>content_length</span>
-        <span class='kw'>while</span> <span class='id identifier rubyid_remaining'>remaining</span> <span class='op'>&gt;</span> <span class='int'>0</span> <span class='op'>&amp;&amp;</span> (<span class='id identifier rubyid_chunk'>chunk</span> <span class='op'>=</span> <span class='id identifier rubyid_body'>body</span>.<span class='id identifier rubyid_read'>read</span>([<span class='id identifier rubyid_remaining'>remaining</span><span class='comma'>,</span> <span class='const'><a href="#BODY_LEN_MAX-constant" title="Puma::Response::BODY_LEN_MAX (constant)">BODY_LEN_MAX</a></span>].<span class='id identifier rubyid_min'>min</span>))
-          <span class='id identifier rubyid_fast_write_str'><a href="#fast_write_str-instance_method" title="Puma::Response#fast_write_str (method)">fast_write_str</a></span> <span class='id identifier rubyid_socket'>socket</span><span class='comma'>,</span> <span class='id identifier rubyid_chunk'>chunk</span>
-          <span class='id identifier rubyid_remaining'>remaining</span> <span class='op'>-=</span> <span class='id identifier rubyid_chunk'>chunk</span>.<span class='id identifier rubyid_bytesize'>bytesize</span>
-        <span class='kw'>end</span>
+      <span class='id identifier rubyid_fast_write_str'><a href="#fast_write_str-instance_method" title="Puma::Response#fast_write_str (method)">fast_write_str</a></span> <span class='id identifier rubyid_socket'>socket</span><span class='comma'>,</span> <span class='id identifier rubyid_io_buffer'>io_buffer</span>.<span class='id identifier rubyid_read_and_reset'>read_and_reset</span>
+      <span class='id identifier rubyid_remaining'>remaining</span> <span class='op'>=</span> <span class='id identifier rubyid_content_length'>content_length</span>
+      <span class='kw'>while</span> <span class='id identifier rubyid_remaining'>remaining</span> <span class='op'>&gt;</span> <span class='int'>0</span> <span class='op'>&amp;&amp;</span> (<span class='id identifier rubyid_chunk'>chunk</span> <span class='op'>=</span> <span class='id identifier rubyid_body'>body</span>.<span class='id identifier rubyid_read'>read</span>([<span class='id identifier rubyid_remaining'>remaining</span><span class='comma'>,</span> <span class='const'><a href="#BODY_LEN_MAX-constant" title="Puma::Response::BODY_LEN_MAX (constant)">BODY_LEN_MAX</a></span>].<span class='id identifier rubyid_min'>min</span>))
+        <span class='id identifier rubyid_fast_write_str'><a href="#fast_write_str-instance_method" title="Puma::Response#fast_write_str (method)">fast_write_str</a></span> <span class='id identifier rubyid_socket'>socket</span><span class='comma'>,</span> <span class='id identifier rubyid_chunk'>chunk</span>
+        <span class='id identifier rubyid_remaining'>remaining</span> <span class='op'>-=</span> <span class='id identifier rubyid_chunk'>chunk</span>.<span class='id identifier rubyid_bytesize'>bytesize</span>
       <span class='kw'>end</span>
     <span class='kw'>end</span>
   <span class='kw'>elsif</span> <span class='id identifier rubyid_body'>body</span>.<span class='id identifier rubyid_is_a?'>is_a?</span>(<span class='op'>::</span><span class='const'>Array</span>) <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_body'>body</span>.<span class='id identifier rubyid_length'>length</span> <span class='op'>==</span> <span class='int'>1</span>
@@ -516,11 +513,11 @@ Large strings may not be written in one pass, especially if <code>io</code> is a
 </ul>
 
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/response.rb#L272-L287'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/response.rb#L271-L286'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='272' data-end='287'></pre>
+  <pre class='lines_num' data-start='271' data-end='286'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'lib/puma/response.rb', line 272</span></pre>
+<pre><span class='info file'># File 'lib/puma/response.rb', line 271</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_fast_write_str'>fast_write_str</span>(<span class='id identifier rubyid_socket'>socket</span><span class='comma'>,</span> <span class='id identifier rubyid_str'>str</span>)
@@ -571,11 +568,11 @@ Large strings may not be written in one pass, especially if <code>io</code> is a
 </ul>
 
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/response.rb#L430-L432'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/response.rb#L420-L422'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='430' data-end='432'></pre>
+  <pre class='lines_num' data-start='420' data-end='422'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'lib/puma/response.rb', line 430</span></pre>
+<pre><span class='info file'># File 'lib/puma/response.rb', line 420</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_fetch_status_code'>fetch_status_code</span>(<span class='id identifier rubyid_status'>status</span>)
@@ -600,7 +597,6 @@ that the response wasn't successful.</p>
 Which may contain additional requests.</p>
 <p>It'll return <code>:async</code> if the connection remains open but will be handled
 elsewhere, i.e. the connection has been hijacked by the <a href="Rack.html" title="Puma::Rack (module)"><code>Rack</code></a> application.</p>
-<p>Finally, it'll return <code>true</code> on keep-alive connections.</p>
   </div>
 </div>
 <div class='tags'>
@@ -621,11 +617,11 @@ elsewhere, i.e. the connection has been hijacked by the <a href="Rack.html" titl
 </ul>
 
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/response.rb#L53-L135'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/response.rb#L52-L134'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='53' data-end='135'></pre>
+  <pre class='lines_num' data-start='52' data-end='134'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'lib/puma/response.rb', line 53</span></pre>
+<pre><span class='info file'># File 'lib/puma/response.rb', line 52</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_handle_request'>handle_request</span>(<span class='id identifier rubyid_processor'>processor</span><span class='comma'>,</span> <span class='id identifier rubyid_client'>client</span><span class='comma'>,</span> <span class='id identifier rubyid_requests'>requests</span>)
@@ -735,11 +731,11 @@ elsewhere, i.e. the connection has been hijacked by the <a href="Rack.html" titl
 </ul>
 
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/response.rb#L393-L395'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/response.rb#L385-L387'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='393' data-end='395'></pre>
+  <pre class='lines_num' data-start='385' data-end='387'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'lib/puma/response.rb', line 393</span></pre>
+<pre><span class='info file'># File 'lib/puma/response.rb', line 385</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_illegal_header_key?'>illegal_header_key?</span>(<span class='id identifier rubyid_header_key'>header_key</span>)
@@ -769,11 +765,11 @@ elsewhere, i.e. the connection has been hijacked by the <a href="Rack.html" titl
 </ul>
 
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/response.rb#L400-L402'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/response.rb#L392-L394'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='400' data-end='402'></pre>
+  <pre class='lines_num' data-start='392' data-end='394'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'lib/puma/response.rb', line 400</span></pre>
+<pre><span class='info file'># File 'lib/puma/response.rb', line 392</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_illegal_header_value?'>illegal_header_value?</span>(<span class='id identifier rubyid_header_value'>header_value</span>)
@@ -825,11 +821,11 @@ a call to <a href="Server.html#lowlevel_error-instance_method" title="Puma::Serv
 </ul>
 
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/response.rb#L147-L255'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/response.rb#L146-L254'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='147' data-end='255'></pre>
+  <pre class='lines_num' data-start='146' data-end='254'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'lib/puma/response.rb', line 147</span></pre>
+<pre><span class='info file'># File 'lib/puma/response.rb', line 146</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_prepare_response'>prepare_response</span>(<span class='id identifier rubyid_status'>status</span><span class='comma'>,</span> <span class='id identifier rubyid_headers'>headers</span><span class='comma'>,</span> <span class='id identifier rubyid_res_body'>res_body</span><span class='comma'>,</span> <span class='id identifier rubyid_requests'>requests</span><span class='comma'>,</span> <span class='id identifier rubyid_client'>client</span>)
@@ -844,7 +840,7 @@ a call to <a href="Server.html#lowlevel_error-instance_method" title="Puma::Serv
   <span class='comment'># Close the connection after a reasonable number of inline requests
 </span>  <span class='id identifier rubyid_force_keep_alive'>force_keep_alive</span> <span class='op'>=</span> <span class='ivar'>@enable_keep_alives</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_client'>client</span>.<span class='id identifier rubyid_requests_served'>requests_served</span> <span class='op'>&lt;</span> <span class='ivar'>@max_keep_alive</span>
 
-  <span class='id identifier rubyid_resp_info'>resp_info</span> <span class='op'>=</span> <span class='id identifier rubyid_str_headers'><a href="#str_headers-instance_method" title="Puma::Response#str_headers (method)">str_headers</a></span>(<span class='id identifier rubyid_env'>env</span><span class='comma'>,</span> <span class='id identifier rubyid_status'>status</span><span class='comma'>,</span> <span class='id identifier rubyid_headers'>headers</span><span class='comma'>,</span> <span class='id identifier rubyid_res_body'>res_body</span><span class='comma'>,</span> <span class='id identifier rubyid_io_buffer'>io_buffer</span><span class='comma'>,</span> <span class='id identifier rubyid_force_keep_alive'>force_keep_alive</span>)
+  <span class='id identifier rubyid_resp_info'>resp_info</span> <span class='op'>=</span> <span class='id identifier rubyid_str_headers'><a href="#str_headers-instance_method" title="Puma::Response#str_headers (method)">str_headers</a></span>(<span class='id identifier rubyid_env'>env</span><span class='comma'>,</span> <span class='id identifier rubyid_status'>status</span><span class='comma'>,</span> <span class='id identifier rubyid_headers'>headers</span><span class='comma'>,</span> <span class='id identifier rubyid_io_buffer'>io_buffer</span><span class='comma'>,</span> <span class='id identifier rubyid_force_keep_alive'>force_keep_alive</span>)
 
   <span class='id identifier rubyid_close_body'>close_body</span> <span class='op'>=</span> <span class='kw'>false</span>
   <span class='id identifier rubyid_response_hijack'>response_hijack</span> <span class='op'>=</span> <span class='kw'>nil</span>
@@ -871,7 +867,7 @@ a call to <a href="Server.html#lowlevel_error-instance_method" title="Puma::Serv
         <span class='id identifier rubyid_body'>body</span> <span class='op'>=</span> <span class='id identifier rubyid_res_body'>res_body</span>
       <span class='kw'>end</span>
     <span class='kw'>elsif</span> <span class='op'>!</span><span class='id identifier rubyid_res_body'>res_body</span>.<span class='id identifier rubyid_is_a?'>is_a?</span>(<span class='op'>::</span><span class='const'>File</span>) <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_res_body'>res_body</span>.<span class='id identifier rubyid_respond_to?'>respond_to?</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_to_path'>to_path</span>) <span class='op'>&amp;&amp;</span>
-        (<span class='id identifier rubyid_fn'>fn</span> <span class='op'>=</span> <span class='id identifier rubyid_res_body'>res_body</span>.<span class='id identifier rubyid_to_path'>to_path</span>) <span class='op'>&amp;&amp;</span> <span class='const'>File</span>.<span class='id identifier rubyid_readable?'>readable?</span>(<span class='id identifier rubyid_fn'>fn</span> <span class='op'>=</span> <span class='id identifier rubyid_res_body'>res_body</span>.<span class='id identifier rubyid_to_path'>to_path</span>)
+        (<span class='id identifier rubyid_fn'>fn</span> <span class='op'>=</span> <span class='id identifier rubyid_res_body'>res_body</span>.<span class='id identifier rubyid_to_path'>to_path</span>) <span class='op'>&amp;&amp;</span> <span class='const'>File</span>.<span class='id identifier rubyid_readable?'>readable?</span>(<span class='id identifier rubyid_fn'>fn</span>)
       <span class='id identifier rubyid_body'>body</span> <span class='op'>=</span> <span class='const'>File</span>.<span class='id identifier rubyid_open'>open</span> <span class='id identifier rubyid_fn'>fn</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>rb</span><span class='tstring_end'>&#39;</span></span>
       <span class='id identifier rubyid_close_body'>close_body</span> <span class='op'>=</span> <span class='kw'>true</span>
       <span class='id identifier rubyid_content_length'>content_length</span> <span class='op'>=</span> <span class='id identifier rubyid_body'>body</span>.<span class='id identifier rubyid_size'>size</span>
@@ -934,7 +930,7 @@ a call to <a href="Server.html#lowlevel_error-instance_method" title="Puma::Serv
     <span class='kw'>return</span> <span class='symbeg'>:</span><span class='id identifier rubyid_async'>async</span>
   <span class='kw'>end</span>
 
-  <span class='id identifier rubyid_fast_write_response'><a href="#fast_write_response-instance_method" title="Puma::Response#fast_write_response (method)">fast_write_response</a></span> <span class='id identifier rubyid_socket'>socket</span><span class='comma'>,</span> <span class='id identifier rubyid_body'>body</span><span class='comma'>,</span> <span class='id identifier rubyid_io_buffer'>io_buffer</span><span class='comma'>,</span> <span class='id identifier rubyid_chunked'>chunked</span><span class='comma'>,</span> <span class='id identifier rubyid_content_length'>content_length</span>.<span class='id identifier rubyid_to_i'>to_i</span>
+  <span class='id identifier rubyid_fast_write_response'><a href="#fast_write_response-instance_method" title="Puma::Response#fast_write_response (method)">fast_write_response</a></span> <span class='id identifier rubyid_socket'>socket</span><span class='comma'>,</span> <span class='id identifier rubyid_body'>body</span><span class='comma'>,</span> <span class='id identifier rubyid_io_buffer'>io_buffer</span><span class='comma'>,</span> <span class='id identifier rubyid_chunked'>chunked</span><span class='comma'>,</span> <span class='id identifier rubyid_content_length'>content_length</span>
 
   <span class='comment'># if we&#39;re shutting down, close keep_alive connections
 </span>  <span class='op'>!</span><span class='id identifier rubyid_shutting_down?'>shutting_down?</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_keep_alive'>keep_alive</span> <span class='op'>?</span> <span class='symbeg'>:</span><span class='id identifier rubyid_keep_alive'>keep_alive</span> <span class='op'>:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_close'>close</span>
@@ -958,11 +954,11 @@ a call to <a href="Server.html#lowlevel_error-instance_method" title="Puma::Serv
 <div class='tags'>
   
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/response.rb#L435-L438'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/response.rb#L425-L428'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='435' data-end='438'></pre>
+  <pre class='lines_num' data-start='425' data-end='428'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'lib/puma/response.rb', line 435</span></pre>
+<pre><span class='info file'># File 'lib/puma/response.rb', line 425</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_request_has_close?'>request_has_close?</span>(<span class='id identifier rubyid_env'>env</span>)
@@ -1000,11 +996,11 @@ a call to <a href="Server.html#lowlevel_error-instance_method" title="Puma::Serv
 </ul>
 
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/response.rb#L409-L424'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/response.rb#L401-L414'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='409' data-end='424'></pre>
+  <pre class='lines_num' data-start='401' data-end='414'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'lib/puma/response.rb', line 409</span></pre>
+<pre><span class='info file'># File 'lib/puma/response.rb', line 401</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_str_early_hints'>str_early_hints</span>(<span class='id identifier rubyid_headers'>headers</span>)
@@ -1017,8 +1013,6 @@ a call to <a href="Server.html#lowlevel_error-instance_method" title="Puma::Serv
         <span class='kw'>next</span> <span class='kw'>if</span> <span class='id identifier rubyid_illegal_header_value?'><a href="#illegal_header_value%3F-instance_method" title="Puma::Response#illegal_header_value? (method)">illegal_header_value?</a></span>(<span class='id identifier rubyid_v'>v</span>)
         <span class='id identifier rubyid_eh_str'>eh_str</span> <span class='op'>&lt;&lt;</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_k'>k</span><span class='embexpr_end'>}</span><span class='tstring_content'>: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_v'>v</span><span class='embexpr_end'>}</span><span class='tstring_content'>\r\n</span><span class='tstring_end'>&quot;</span></span>
       <span class='kw'>end</span>
-    <span class='kw'>elsif</span> <span class='op'>!</span>(<span class='id identifier rubyid_vs'>vs</span>.<span class='id identifier rubyid_to_s'>to_s</span>.<span class='id identifier rubyid_empty?'>empty?</span> <span class='op'>||</span> <span class='op'>!</span><span class='id identifier rubyid_illegal_header_value?'><a href="#illegal_header_value%3F-instance_method" title="Puma::Response#illegal_header_value? (method)">illegal_header_value?</a></span>(<span class='id identifier rubyid_vs'>vs</span>))
-      <span class='id identifier rubyid_eh_str'>eh_str</span> <span class='op'>&lt;&lt;</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_k'>k</span><span class='embexpr_end'>}</span><span class='tstring_content'>: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_vs'>vs</span><span class='embexpr_end'>}</span><span class='tstring_content'>\r\n</span><span class='tstring_end'>&quot;</span></span>
     <span class='kw'>end</span>
   <span class='kw'>end</span>
   <span class='id identifier rubyid_eh_str'>eh_str</span>.<span class='id identifier rubyid_freeze'>freeze</span>
@@ -1030,7 +1024,7 @@ a call to <a href="Server.html#lowlevel_error-instance_method" title="Puma::Serv
 
 <section class='method_details' id="str_headers-instance_method">
   <h3 class='signature priv  nodoc'>
-    #<strong>str_headers</strong>(env, status, headers, res_body, io_buffer, force_keep_alive)  &#x21d2; <code>Hash</code>  <span class="extras">(<span class='priv'>private</span>)</span>
+    #<strong>str_headers</strong>(env, status, headers, io_buffer, force_keep_alive)  &#x21d2; <code>Hash</code>  <span class="extras">(<span class='priv'>private</span>)</span>
   </h3>
 <div class='docstring'>
   <div class='discussion'>
@@ -1056,15 +1050,9 @@ a call to <a href="Server.html#lowlevel_error-instance_method" title="Puma::Serv
 &mdash;    <div class='inline'><p>the headers returned by the <a href="Rack.html" title="Puma::Rack (module)"><code>Rack</code></a> application</p></div>
   </li>
   <li>
-    <span class='name'>content_length</span>
-    <span class='type'>(<code>Integer</code>, <code>nil</code>)</span>
-&mdash;    <div class='inline'><p>content length if it can be determined from the
-response body</p></div>
-  </li>
-  <li>
     <span class='name'>io_buffer</span>
     <span class='type'>(<a href="IOBuffer.html" title="Puma::IOBuffer (class)">Puma::IOBuffer</a>)</span>
-&mdash;    <div class='inline'><p>modified inn place</p></div>
+&mdash;    <div class='inline'><p>modified in place</p></div>
   </li>
   <li>
     <span class='name'>force_keep_alive</span>
@@ -1088,14 +1076,14 @@ status and <code>@max_keep_alive</code></p></div>
 </ul>
 
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/response.rb#L453-L551'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/response.rb#L441-L539'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='453' data-end='551'></pre>
+  <pre class='lines_num' data-start='441' data-end='539'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'lib/puma/response.rb', line 453</span></pre>
+<pre><span class='info file'># File 'lib/puma/response.rb', line 441</span></pre>
 <pre class='code ruby'>
 
-<span class='kw'>def</span> <span class='id identifier rubyid_str_headers'>str_headers</span>(<span class='id identifier rubyid_env'>env</span><span class='comma'>,</span> <span class='id identifier rubyid_status'>status</span><span class='comma'>,</span> <span class='id identifier rubyid_headers'>headers</span><span class='comma'>,</span> <span class='id identifier rubyid_res_body'>res_body</span><span class='comma'>,</span> <span class='id identifier rubyid_io_buffer'>io_buffer</span><span class='comma'>,</span> <span class='id identifier rubyid_force_keep_alive'>force_keep_alive</span>)
+<span class='kw'>def</span> <span class='id identifier rubyid_str_headers'>str_headers</span>(<span class='id identifier rubyid_env'>env</span><span class='comma'>,</span> <span class='id identifier rubyid_status'>status</span><span class='comma'>,</span> <span class='id identifier rubyid_headers'>headers</span><span class='comma'>,</span> <span class='id identifier rubyid_io_buffer'>io_buffer</span><span class='comma'>,</span> <span class='id identifier rubyid_force_keep_alive'>force_keep_alive</span>)
 
   <span class='id identifier rubyid_line_ending'>line_ending</span> <span class='op'>=</span> <span class='const'><a href="Const.html#LINE_END-constant" title="Puma::Const::LINE_END (constant)">LINE_END</a></span>
   <span class='id identifier rubyid_colon'>colon</span> <span class='op'>=</span> <span class='const'><a href="Const.html#COLON-constant" title="Puma::Const::COLON (constant)">COLON</a></span>
@@ -1203,11 +1191,11 @@ status and <code>@max_keep_alive</code></p></div>
   <h3 class='signature priv  nodoc'>
     #<strong>write_pending_interim</strong>(socket, client)   <span class="extras">(<span class='priv'>private</span>)</span>
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/response.rb#L257-L260'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/response.rb#L256-L259'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='257' data-end='260'></pre>
+  <pre class='lines_num' data-start='256' data-end='259'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'lib/puma/response.rb', line 257</span></pre>
+<pre><span class='info file'># File 'lib/puma/response.rb', line 256</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_write_pending_interim'>write_pending_interim</span>(<span class='id identifier rubyid_socket'>socket</span><span class='comma'>,</span> <span class='id identifier rubyid_client'>client</span>)
