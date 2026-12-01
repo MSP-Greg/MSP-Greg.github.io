@@ -79,7 +79,7 @@
     </td></tr>
     <tr class='single'>
       <td id='t2_defined_in' class='box_2'>Defined in:</td>
-      <td class='box_rel'><a class='repo' href='https://github.com/rails/rails/blob/main/activerecord/lib/active_record/locking/pessimistic.rb#L76'>activerecord/lib/active_record/locking/pessimistic.rb</a>      </td>
+      <td class='box_rel'><a class='repo' href='https://github.com/rails/rails/blob/main/activerecord/lib/active_record/locking/pessimistic.rb#L123'>activerecord/lib/active_record/locking/pessimistic.rb</a>      </td>
     </tr>
   </tbody>
 </table>
@@ -133,6 +133,46 @@ yielded so you can register callbacks. Example:</p>
   <span class='id identifier rubyid_account'>account</span>.<span class='id identifier rubyid_balance'>balance</span> <span class='op'>-=</span> <span class='int'>100</span>
   <span class='id identifier rubyid_account'>account</span>.<span class='id identifier rubyid_save!'>save!</span>
 <span class='kw'>end</span></code></pre>
+<h4 id="Lock_strengths">Lock strengths</h4>
+<p>Instead of a raw SQL clause, you can request a named lock strength as a
+<a href="../../Symbol.html" title="Symbol (class)"><code>::Symbol</code></a>. The clause is resolved by the database adapter, and an
+<code>ArgumentError</code> is raised when the adapter does not support the requested
+strength:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_account'>account</span>.<span class='id identifier rubyid_with_lock'><a href="#with_lock-instance_method" title="ActiveRecord::Locking::Pessimistic#with_lock (method)">with_lock</a></span>(<span class='symbeg'>:</span><span class='id identifier rubyid_no_key_update'>no_key_update</span>) <span class='kw'>do</span>
+  <span class='comment'># SELECT ... FOR NO KEY UPDATE
+</span>  <span class='id identifier rubyid_account'>account</span>.<span class='id identifier rubyid_update!'>update!</span>(<span class='label'>balance:</span> <span class='id identifier rubyid_account'>account</span>.<span class='id identifier rubyid_balance'>balance</span> <span class='op'>-</span> <span class='int'>100</span>)
+<span class='kw'>end</span></code></pre>
+<ul>
+<li><code>:update</code> - <code>FOR UPDATE</code>. The strongest row lock — what <code>true</code> requests.
+All adapters.</li>
+<li><code>:no_key_update</code> - <code>FOR NO KEY UPDATE</code>. Behaves like <code>FOR UPDATE</code> towards
+other writers, but does not conflict with <code>FOR KEY SHARE</code>.
+PostgreSQL only.</li>
+<li><code>:share</code> - <code>FOR SHARE</code> (PostgreSQL) / <code>LOCK IN SHARE MODE</code>
+(MySQL). A shared lock: blocks writers, allows other shared locks.</li>
+<li><code>:key_share</code> - <code>FOR KEY SHARE</code>. The weakest strength: only blocks
+key-modifying writes and <code>DELETE</code>. PostgreSQL only.</li>
+</ul>
+<h5 id="Row_locks_and_foreign_keys_PostgreSQL_">Row locks and foreign keys (PostgreSQL)</h5>
+<p>On PostgreSQL, <code>FOR UPDATE</code> interacts with foreign keys in a way
+that is easy to miss: inserting a row into a table whose foreign key
+references a locked row makes the referential integrity check take
+<code>FOR KEY SHARE</code> on the referenced row — and <code>FOR KEY SHARE</code>
+conflicts with <code>FOR UPDATE</code> (and with nothing weaker). While a
+transaction holds <code>FOR UPDATE</code> on a parent row, every <code>INSERT</code> of
+a child row referencing it blocks, even though those inserts never touch
+the parent. Long-held <code>FOR UPDATE</code> locks on hot parent rows can
+therefore starve completely unrelated inserts until they exceed
+<code>statement_timeout</code> (&quot;canceling statement due to statement timeout ...
+while locking tuple&quot;).</p>
+<p>When the critical section only updates non-key columns of the locked row
+(balances, counters, state columns), <code>:no_key_update</code> provides the
+same mutual exclusion between writers without blocking those child
+inserts. Note that an <code>UPDATE</code> of a column covered by a unique index, or
+a <code>DELETE</code> of the locked row, still escalates to the stronger lock —
+keep <code>:update</code> (the default) when the critical section deletes
+the row, changes key columns, or relies on child inserts being blocked
+(for example, checking an invariant over the row's children).</p>
 <p>Database-specific information on row locking:</p>
 <p>MySQL
 :   <a href="https://dev.mysql.com/doc/refman/en/innodb-locking-reads.html">https://dev.mysql.com/doc/refman/en/innodb-locking-reads.html</a></p>
@@ -171,15 +211,16 @@ yielded so you can register callbacks. Example:</p>
   <div class='discussion'>
     <p>Obtain a row lock on this record. Reloads the record to obtain the requested
 lock. Pass an SQL locking clause to append the end of the SELECT statement
-or pass true for &quot;FOR UPDATE&quot; (the default, an exclusive row lock). Returns
-the locked record.</p>
+or pass <code>true</code> for <code>FOR UPDATE</code> (the default, an exclusive row lock), or a
+<a href="../../Symbol.html" title="Symbol (class)"><code>::Symbol</code></a> naming a lock strength (see <code>Pessimistic</code>).
+Returns the locked record.</p>
   </div>
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activerecord/lib/active_record/locking/pessimistic.rb#L81-L100'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activerecord/lib/active_record/locking/pessimistic.rb#L129-L148'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='81' data-end='100'></pre>
+  <pre class='lines_num' data-start='129' data-end='148'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'activerecord/lib/active_record/locking/pessimistic.rb', line 81</span></pre>
+<pre><span class='info file'># File 'activerecord/lib/active_record/locking/pessimistic.rb', line 129</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_lock!'>lock!</span>(<span class='id identifier rubyid_lock'>lock</span> <span class='op'>=</span> <span class='kw'>true</span>)
@@ -215,18 +256,18 @@ the locked record.</p>
   <div class='discussion'>
     <p>Wraps the passed block in a transaction, reloading the object with a
 lock before yielding. Yields the current transaction so you can
-register callbacks. You can pass the SQL locking clause
-as an optional argument (see <a href="#lock!-instance_method" title="ActiveRecord::Locking::Pessimistic#lock! (method)">#lock!</a>).</p>
+register callbacks. You can pass the SQL locking clause or a lock
+strength <a href="../../Symbol.html" title="Symbol (class)"><code>::Symbol</code></a> as an optional argument (see <a href="#lock!-instance_method" title="ActiveRecord::Locking::Pessimistic#lock! (method)">#lock!</a>).</p>
 <p>You can also pass options like <code>requires_new:</code>, <code>isolation:</code>,
 and <code>joinable:</code> to the wrapping transaction (see
 <a href="../ConnectionAdapters/DatabaseStatements.html#transaction-instance_method" title="ActiveRecord::ConnectionAdapters::DatabaseStatements#transaction (method)">ConnectionAdapters::DatabaseStatements#transaction</a>).</p>
   </div>
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activerecord/lib/active_record/locking/pessimistic.rb#L110-L117'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activerecord/lib/active_record/locking/pessimistic.rb#L158-L165'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='110' data-end='117'></pre>
+  <pre class='lines_num' data-start='158' data-end='165'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'activerecord/lib/active_record/locking/pessimistic.rb', line 110</span></pre>
+<pre><span class='info file'># File 'activerecord/lib/active_record/locking/pessimistic.rb', line 158</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_with_lock'>with_lock</span>(<span class='op'>*</span><span class='id identifier rubyid_args'>args</span>)

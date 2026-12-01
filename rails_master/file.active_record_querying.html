@@ -457,7 +457,7 @@ database and retrieving instantiated records.</p>
 <code>select_all</code> will retrieve results from the database using custom SQL just like
 <code>find_by_sql</code> but will not instantiate them. This method will return an instance
 of the <code>ActiveRecord::Result</code> class and calling <code>to_a</code> on it returns an array of hashes where each hash represents a row.</p>
-<pre class="code irb"><code class="irb">store(dev)&gt; Customer.lease_connection.select_all(&quot;SELECT first_name, created_at FROM customers WHERE id = \&quot;1\&quot;&quot;).to_a
+<pre class="code irb"><code class="irb">store(dev)&gt; Customer.lease_connection.select_all(&quot;SELECT first_name, created_at FROM customers WHERE id = &#39;1&#39;&quot;).to_a
 =&gt; [{&quot;first_name&quot;=&gt;&quot;Rafael&quot;, &quot;created_at&quot;=&gt;&quot;2012-11-10 23:23:45.281189&quot;},
     {&quot;first_name&quot;=&gt;&quot;Eileen&quot;, &quot;created_at&quot;=&gt;&quot;2013-12-09 11:22:35.221282&quot;}]
 </code></pre>
@@ -897,7 +897,7 @@ specified as a string, array, or hash.</p>
 <p>If you want to add conditions to your query, you can include them directly in
 the where clause.</p>
 <p>For example:</p>
-<pre class="code ruby"><code class="ruby"><span class='const'>Book</span>.<span class='id identifier rubyid_where'>where</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>title = \&quot;Introduction to Algorithms\&quot;</span><span class='tstring_end'>&quot;</span></span>)</code></pre>
+<pre class="code ruby"><code class="ruby"><span class='const'>Book</span>.<span class='id identifier rubyid_where'>where</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>title = &#39;Introduction to Algorithms&#39;</span><span class='tstring_end'>&quot;</span></span>)</code></pre>
 <p>This will find all books where the <code>title</code> field value is 'Introduction to
 Algorithms'.</p>
 <p>WARNING: Building your own conditions as pure strings can leave you vulnerable
@@ -1434,6 +1434,28 @@ expression just pass it in as the lock option:</p>
 <p>WARNING: Your database needs to support the raw SQL that you pass in to the
 <code>lock</code> method, otherwise an <code>ActiveRecord::StatementInvalid</code> exception will be
 raised.</p>
+<p>Instead of raw SQL, you can request a named lock strength as a symbol, which
+the database adapter resolves to the correct clause — raising <code>ArgumentError</code>
+when the database doesn't support that strength:</p>
+<pre class="code ruby"><code class="ruby"><span class='const'>Book</span>.<span class='id identifier rubyid_transaction'>transaction</span> <span class='kw'>do</span>
+  <span class='id identifier rubyid_book'>book</span> <span class='op'>=</span> <span class='const'>Book</span>.<span class='id identifier rubyid_lock'>lock</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_no_key_update'>no_key_update</span>).<span class='id identifier rubyid_find'>find</span>(<span class='int'>1</span>)  <span class='comment'># SELECT ... FOR NO KEY UPDATE
+</span>  <span class='id identifier rubyid_book'>book</span>.<span class='id identifier rubyid_increment!'>increment!</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_views'>views</span>)
+<span class='kw'>end</span></code></pre>
+<p>The available strengths are <code>:update</code> (<code>FOR UPDATE</code> — the default, all
+adapters), <code>:share</code> (<code>FOR SHARE</code> on PostgreSQL, <code>LOCK IN SHARE MODE</code> on
+MySQL), and, on PostgreSQL only, <code>:no_key_update</code> (<code>FOR NO KEY UPDATE</code>) and
+<code>:key_share</code> (<code>FOR KEY SHARE</code>).</p>
+<p>NOTE: On PostgreSQL, <code>FOR UPDATE</code> blocks more than other writers. Inserting a
+row whose foreign key references a locked row takes <code>FOR KEY SHARE</code> on the
+referenced row for the integrity check, and <code>FOR KEY SHARE</code> conflicts with
+<code>FOR UPDATE</code> — so while a transaction holds <code>FOR UPDATE</code> on a parent row,
+every insert of a child row referencing it waits, even though those inserts
+never modify the parent. If the critical section only updates non-key columns
+(balances, counters, state), <code>:no_key_update</code> gives the same mutual exclusion
+between writers without blocking child inserts. Keep the default <code>:update</code>
+strength when the section deletes the row, changes unique-indexed columns, or
+relies on child inserts being blocked. See
+[<code>ActiveRecord::Locking::Pessimistic</code>][] for details.</p>
 <p>If you already have an instance of your model, you can start a transaction and
 acquire the lock in one go using the [<code>with_lock</code>][] method. The block receives
 the current transaction so you can register callbacks:</p>
