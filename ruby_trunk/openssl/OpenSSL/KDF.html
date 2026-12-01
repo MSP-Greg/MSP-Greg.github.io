@@ -78,7 +78,7 @@
     </td></tr>
     <tr class='single'>
       <td id='t2_defined_in' class='box_2'>Defined in:</td>
-      <td class='box_rel'><a class='repo' href='https://github.com/ruby/ruby/blob/master/ext/openssl/ossl_kdf.c#L365'>ext/openssl/ossl_kdf.c</a>      </td>
+      <td class='box_rel'><a class='repo' href='https://github.com/ruby/ruby/blob/master/ext/openssl/ossl_kdf.c#L384'>ext/openssl/ossl_kdf.c</a>      </td>
     </tr>
   </tbody>
 </table>
@@ -193,11 +193,11 @@ p OpenSSL::KDF.hkdf(ikm, salt: salt, info: info, length: 42, hash: &quot;SHA256&
 <h1 id="_3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865_">=&gt; &quot;3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865&quot;</h1>
   </div>
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/ruby/ruby/blob/master/ext/openssl/ossl_kdf.c#L248-L313'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/ruby/ruby/blob/master/ext/openssl/ossl_kdf.c#L267-L332'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='248' data-end='313'></pre>
+  <pre class='lines_num' data-start='267' data-end='332'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'ext/openssl/ossl_kdf.c', line 248</span></pre>
+<pre><span class='info file'># File 'ext/openssl/ossl_kdf.c', line 267</span></pre>
 <pre class='code cpp'>
 
 static VALUE
@@ -306,11 +306,11 @@ OpenSSL::Digest.</p></dd>
 </dl>
   </div>
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/ruby/ruby/blob/master/ext/openssl/ossl_kdf.c#L60-L103'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/ruby/ruby/blob/master/ext/openssl/ossl_kdf.c#L62-L112'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='60' data-end='103'></pre>
+  <pre class='lines_num' data-start='62' data-end='112'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'ext/openssl/ossl_kdf.c', line 60</span></pre>
+<pre><span class='info file'># File 'ext/openssl/ossl_kdf.c', line 62</span></pre>
 <pre class='code cpp'>
 
 static VALUE
@@ -318,8 +318,9 @@ kdf_pbkdf2_hmac(int argc, VALUE *argv, VALUE self)
 {
     VALUE pass, salt, opts, kwargs[4], str, md_holder, pass_tmp, salt_tmp;
     static ID kwargs_ids[4];
-    int passlen, saltlen, iters, len;
+    int passlen, saltlen, iters, len, state;
     const EVP_MD *md;
+    void *ret;
 
     if (!kwargs_ids[0]) {
         kwargs_ids[0] = rb_intern_const(&quot;salt&quot;);
@@ -350,11 +351,17 @@ kdf_pbkdf2_hmac(int argc, VALUE *argv, VALUE self)
     };
     memcpy(args.pass, RSTRING_PTR(pass), passlen);
     memcpy(args.salt, RSTRING_PTR(salt), saltlen);
-    if (!rb_thread_call_without_gvl(pbkdf2_hmac_nogvl, &amp;args, NULL, NULL))
-        ossl_raise(eKDF, &quot;PKCS5_PBKDF2_HMAC&quot;);
+    ret = ossl_nogvl(pbkdf2_hmac_nogvl, &amp;args, NULL, NULL, &amp;state);
     OPENSSL_cleanse(args.pass, passlen);
     ALLOCV_END(pass_tmp);
     ALLOCV_END(salt_tmp);
+    ossl_err_state_restore(&amp;args.es);
+    if (state) {
+        ossl_clear_error();
+        rb_jump_tag(state);
+    }
+    if (!ret)
+        ossl_raise(eKDF, &quot;PKCS5_PBKDF2_HMAC&quot;);
     return str;
 }
 </pre>
@@ -402,11 +409,11 @@ dk = OpenSSL::KDF.scrypt(pass, salt: salt, N: 2**14, r: 8, p: 1, length: 32)
 p dk #=&gt; &quot;\xDA\xE4\xE2...\x7F\xA1\x01T&quot;</p>
   </div>
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/ruby/ruby/blob/master/ext/openssl/ossl_kdf.c#L168-L215'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/ruby/ruby/blob/master/ext/openssl/ossl_kdf.c#L179-L234'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='168' data-end='215'></pre>
+  <pre class='lines_num' data-start='179' data-end='234'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'ext/openssl/ossl_kdf.c', line 168</span></pre>
+<pre><span class='info file'># File 'ext/openssl/ossl_kdf.c', line 179</span></pre>
 <pre class='code cpp'>
 
 static VALUE
@@ -417,6 +424,8 @@ kdf_scrypt(int argc, VALUE *argv, VALUE self)
     size_t passlen, saltlen;
     rb_len_t len;
     uint64_t N, r, p;
+    int state;
+    void *ret;
 
     if (!kwargs_ids[0]) {
         kwargs_ids[0] = rb_intern_const(&quot;salt&quot;);
@@ -450,11 +459,17 @@ kdf_scrypt(int argc, VALUE *argv, VALUE self)
     };
     memcpy(args.pass, RSTRING_PTR(pass), passlen);
     memcpy(args.salt, RSTRING_PTR(salt), saltlen);
-    if (!rb_thread_call_without_gvl(scrypt_nogvl, &amp;args, NULL, NULL))
-        ossl_raise(eKDF, &quot;EVP_PBE_scrypt&quot;);
+    ret = ossl_nogvl(scrypt_nogvl, &amp;args, NULL, NULL, &amp;state);
     OPENSSL_cleanse(args.pass, passlen);
     ALLOCV_END(pass_tmp);
     ALLOCV_END(salt_tmp);
+    ossl_err_state_restore(&amp;args.es);
+    if (state) {
+        ossl_clear_error();
+        rb_jump_tag(state);
+    }
+    if (!ret)
+        ossl_raise(eKDF, &quot;EVP_PBE_scrypt&quot;);
     return str;
 }
 </pre>
