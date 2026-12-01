@@ -62,7 +62,7 @@
   </header>
 <div id='content' class='file'>
 <h1 id="Cluster_mode">Cluster mode</h1>
-<p><a href="Puma.html" title="Puma (module)"><code>Puma</code></a> also offers &quot;cluster mode&quot;. Cluster mode <code>fork</code>s workers from a master process. Each child process still has its own thread pool. You can tune the number of workers with the <code>-w</code> (or <code>--workers</code>) flag:</p>
+<p><a href="Puma.html" title="Puma (module)"><code>Puma</code></a> also offers &quot;cluster mode&quot;. Cluster mode <code>fork</code>s workers from a master process. Each worker still has its own thread pool. You can tune the number of workers with the <code>-w</code> (or <code>--workers</code>) flag:</p>
 <pre class="code ruby"><code class="ruby"><span class='gvar'>$ </span><span class='id identifier rubyid_puma'>puma</span> <span class='op'>-</span><span class='id identifier rubyid_t'>t</span> <span class='int'>8</span><span class='symbeg'>:</span><span class='int'>32</span> <span class='op'>-</span><span class='id identifier rubyid_w'>w</span> <span class='int'>3</span></code></pre>
 <p>Or with the <code>WEB_CONCURRENCY</code> environment variable:</p>
 <pre class="code ruby"><code class="ruby"><span class='gvar'>$ </span><span class='const'>WEB_CONCURRENCY</span><span class='op'>=</span><span class='int'>3</span> <span class='id identifier rubyid_puma'>puma</span> <span class='op'>-</span><span class='id identifier rubyid_t'>t</span> <span class='int'>8</span><span class='symbeg'>:</span><span class='int'>32</span></code></pre>
@@ -82,13 +82,13 @@
 <span class='id identifier rubyid_preload_app!'>preload_app!</span></code></pre>
 <p>Preloading can’t be used with phased restart, since phased restart kills and restarts workers one-by-one, and preloading copies the code of master into the workers.</p>
 <h2 id="Cluster_mode_hooks">Cluster mode hooks</h2>
-<p>When using clustered mode, Puma's configuration DSL provides <code>before_fork</code>, <code>before_worker_boot</code>, and <code>after_worker_shutdown</code>
-hooks to run code when the master process forks, the child workers are booted, and after each child worker exits respectively.</p>
+<p>When using cluster mode, Puma's configuration DSL provides <code>before_fork</code>, <code>before_worker_boot</code>, and <code>after_worker_shutdown</code>
+hooks to run code when the master process forks, the workers are booted, and after each worker exits respectively.</p>
 <p>It is recommended to use these hooks with <code>preload_app!</code>, otherwise constants loaded by your
 application (such as <code>Rails</code>) will not be available inside the hooks.</p>
 <pre class="code ruby"><code class="ruby"><span class='comment'># config/puma.rb
 </span><span class='id identifier rubyid_before_fork'>before_fork</span> <span class='kw'>do</span>
-  <span class='comment'># Add code to run inside the Puma master process before it forks a worker child.
+  <span class='comment'># Add code to run inside the Puma master process before it forks a worker.
 </span><span class='kw'>end</span>
 
 <span class='id identifier rubyid_before_worker_boot'>before_worker_boot</span> <span class='kw'>do</span>
@@ -100,14 +100,14 @@ application (such as <code>Rails</code>) will not be available inside the hooks.
 </span>  <span class='comment'># `Process::Status` of the exited worker.
 </span><span class='kw'>end</span></code></pre>
 <p>In addition, there are <code>before_refork</code> and <code>after_refork</code> hooks which are used only in <a href="#fork-worker-cluster-mode-experimental"><code>fork_worker</code> mode</a>,
-when the worker 0 child process forks a grandchild worker:</p>
+when worker 0 forks another worker:</p>
 <pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_before_refork'>before_refork</span> <span class='kw'>do</span>
-  <span class='comment'># Used only when fork_worker mode is enabled. Add code to run inside the Puma worker 0
-</span>  <span class='comment'># child process before it forks a grandchild worker.
+  <span class='comment'># Used only when fork_worker mode is enabled. Add code to run inside Puma worker 0
+</span>  <span class='comment'># before it forks another worker.
 </span><span class='kw'>end</span></code></pre>
 <pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_after_refork'>after_refork</span> <span class='kw'>do</span>
-  <span class='comment'># Used only when fork_worker mode is enabled. Add code to run inside the Puma worker 0
-</span>  <span class='comment'># child process after it forks a grandchild worker.
+  <span class='comment'># Used only when fork_worker mode is enabled. Add code to run inside Puma worker 0
+</span>  <span class='comment'># after it forks another worker.
 </span><span class='kw'>end</span></code></pre>
 <p>Importantly, note the following considerations when Ruby forks a child process:</p>
 <ol>
@@ -123,10 +123,10 @@ be no supervisor to reconnect it.</li>
 <ol>
 <li>If possible, do not establish any socket connections (HTTP, database connections, etc.)
 inside Puma's master process when booting.</li>
-<li>If (1) is not possible, use <code>before_fork</code> and <code>before_refork</code> to disconnect the parent's socket
-connections when forking, so that they are not accidentally copied to the child process.</li>
-<li>Use <code>before_worker_boot</code> to restart any background threads on the forked child.</li>
-<li>Use <code>after_refork</code> to restart any background threads on the parent.</li>
+<li>If (1) is not possible, use <code>before_fork</code> and <code>before_refork</code> to disconnect the master's (or worker 0's) socket
+connections when forking, so that they are not accidentally copied to the new worker.</li>
+<li>Use <code>before_worker_boot</code> to restart any background threads in the new worker.</li>
+<li>Use <code>after_refork</code> to restart any background threads in worker 0.</li>
 </ol>
 <h2 id="Fork_Worker_Cluster_Mode_Experimental_">Fork-Worker Cluster Mode [Experimental]</h2>
 <p><code>fork_worker</code> (<code>--fork-worker</code> from the CLI) is an experimental cluster-mode configuration option. This mode causes Puma to fork additional workers from worker 0, instead of directly from the master process.</p>
@@ -151,9 +151,9 @@ connections when forking, so that they are not accidentally copied to the child 
 <ul>
 <li>
 <code>fork_worker</code> introduces new <code>before_refork</code> and <code>after_refork</code> configuration hooks. Note the following:
-<pre class="code ruby"><code class="ruby"><span class='op'>-</span> <span class='const'>When</span> <span class='id identifier rubyid_initially'>initially</span> <span class='id identifier rubyid_forking'>forking</span> <span class='id identifier rubyid_the'>the</span> <span class='id identifier rubyid_parent'>parent</span> <span class='id identifier rubyid_process'>process</span> <span class='id identifier rubyid_to'>to</span> <span class='id identifier rubyid_the'>the</span> <span class='id identifier rubyid_worker'>worker</span> <span class='int'>0</span> <span class='id identifier rubyid_child'>child</span><span class='comma'>,</span> <span class='backtick'>`</span><span class='tstring_content'>before_fork</span><span class='tstring_end'>`</span></span> <span class='id identifier rubyid_will'>will</span> <span class='id identifier rubyid_trigger'>trigger</span> <span class='id identifier rubyid_on'>on</span> <span class='id identifier rubyid_the'>the</span> <span class='id identifier rubyid_parent'>parent</span> <span class='id identifier rubyid_process'>process</span> <span class='kw'>and</span> <span class='backtick'>`</span><span class='tstring_content'>before_worker_boot</span><span class='tstring_end'>`</span></span> <span class='id identifier rubyid_will'>will</span> <span class='id identifier rubyid_trigger'>trigger</span> <span class='id identifier rubyid_on'>on</span> <span class='id identifier rubyid_the'>the</span> <span class='id identifier rubyid_worker'>worker</span> <span class='int'>0</span> <span class='id identifier rubyid_child'>child</span> <span class='id identifier rubyid_as'>as</span> <span class='id identifier rubyid_normal'>normal</span>.
-<span class='op'>-</span> <span class='const'>When</span> <span class='id identifier rubyid_forking'>forking</span> <span class='id identifier rubyid_the'>the</span> <span class='id identifier rubyid_worker'>worker</span> <span class='int'>0</span> <span class='id identifier rubyid_child'>child</span> <span class='id identifier rubyid_to'>to</span> <span class='id identifier rubyid_grandchild'>grandchild</span> <span class='id identifier rubyid_workers'>workers</span><span class='comma'>,</span> <span class='backtick'>`</span><span class='tstring_content'>before_refork</span><span class='tstring_end'>`</span></span> <span class='kw'>and</span> <span class='backtick'>`</span><span class='tstring_content'>after_refork</span><span class='tstring_end'>`</span></span> <span class='id identifier rubyid_will'>will</span> <span class='id identifier rubyid_trigger'>trigger</span> <span class='id identifier rubyid_on'>on</span> <span class='id identifier rubyid_the'>the</span> <span class='id identifier rubyid_worker'>worker</span> <span class='int'>0</span> <span class='id identifier rubyid_child'>child</span><span class='comma'>,</span> <span class='kw'>and</span> <span class='backtick'>`</span><span class='tstring_content'>before_worker_boot</span><span class='tstring_end'>`</span></span> <span class='id identifier rubyid_will'>will</span> <span class='id identifier rubyid_trigger'>trigger</span> <span class='id identifier rubyid_on'>on</span> <span class='id identifier rubyid_each'>each</span> <span class='id identifier rubyid_grandchild'>grandchild</span> <span class='id identifier rubyid_worker'>worker</span>.
-<span class='op'>-</span> <span class='const'>For</span> <span class='id identifier rubyid_clarity'>clarity</span><span class='comma'>,</span> <span class='backtick'>`</span><span class='tstring_content'>before_fork</span><span class='tstring_end'>`</span></span> <span class='id identifier rubyid_does'>does</span> <span class='kw'>not</span> <span class='id identifier rubyid_trigger'>trigger</span> <span class='id identifier rubyid_on'>on</span> <span class='id identifier rubyid_worker'>worker</span> <span class='int'>0</span><span class='comma'>,</span> <span class='kw'>and</span> <span class='backtick'>`</span><span class='tstring_content'>after_refork</span><span class='tstring_end'>`</span></span> <span class='id identifier rubyid_does'>does</span> <span class='kw'>not</span> <span class='id identifier rubyid_trigger'>trigger</span> <span class='id identifier rubyid_on'>on</span> <span class='id identifier rubyid_the'>the</span> <span class='id identifier rubyid_grandchild'>grandchild</span>.</code></pre>
+<pre class="code ruby"><code class="ruby"><span class='op'>-</span> <span class='const'>When</span> <span class='id identifier rubyid_the'>the</span> <span class='id identifier rubyid_master'>master</span> <span class='id identifier rubyid_forks'>forks</span> <span class='id identifier rubyid_worker'>worker</span> <span class='int'>0</span><span class='comma'>,</span> <span class='backtick'>`</span><span class='tstring_content'>before_fork</span><span class='tstring_end'>`</span></span> <span class='id identifier rubyid_will'>will</span> <span class='id identifier rubyid_trigger'>trigger</span> <span class='kw'>in</span> <span class='id identifier rubyid_the'>the</span> <span class='id identifier rubyid_master'>master</span> <span class='kw'>and</span> <span class='backtick'>`</span><span class='tstring_content'>before_worker_boot</span><span class='tstring_end'>`</span></span> <span class='id identifier rubyid_will'>will</span> <span class='id identifier rubyid_trigger'>trigger</span> <span class='kw'>in</span> <span class='id identifier rubyid_worker'>worker</span> <span class='int'>0</span> <span class='id identifier rubyid_as'>as</span> <span class='id identifier rubyid_normal'>normal</span>.
+<span class='op'>-</span> <span class='const'>When</span> <span class='id identifier rubyid_worker'>worker</span> <span class='int'>0</span> <span class='id identifier rubyid_forks'>forks</span> <span class='id identifier rubyid_the'>the</span> <span class='id identifier rubyid_other'>other</span> <span class='id identifier rubyid_workers'>workers</span><span class='comma'>,</span> <span class='backtick'>`</span><span class='tstring_content'>before_refork</span><span class='tstring_end'>`</span></span> <span class='kw'>and</span> <span class='backtick'>`</span><span class='tstring_content'>after_refork</span><span class='tstring_end'>`</span></span> <span class='id identifier rubyid_will'>will</span> <span class='id identifier rubyid_trigger'>trigger</span> <span class='kw'>in</span> <span class='id identifier rubyid_worker'>worker</span> <span class='int'>0</span><span class='comma'>,</span> <span class='kw'>and</span> <span class='backtick'>`</span><span class='tstring_content'>before_worker_boot</span><span class='tstring_end'>`</span></span> <span class='id identifier rubyid_will'>will</span> <span class='id identifier rubyid_trigger'>trigger</span> <span class='kw'>in</span> <span class='id identifier rubyid_each'>each</span> <span class='id identifier rubyid_new'>new</span> <span class='id identifier rubyid_worker'>worker</span>.
+<span class='op'>-</span> <span class='const'>For</span> <span class='id identifier rubyid_clarity'>clarity</span><span class='comma'>,</span> <span class='backtick'>`</span><span class='tstring_content'>before_fork</span><span class='tstring_end'>`</span></span> <span class='id identifier rubyid_does'>does</span> <span class='kw'>not</span> <span class='id identifier rubyid_trigger'>trigger</span> <span class='kw'>in</span> <span class='id identifier rubyid_worker'>worker</span> <span class='int'>0</span><span class='comma'>,</span> <span class='kw'>and</span> <span class='backtick'>`</span><span class='tstring_content'>after_refork</span><span class='tstring_end'>`</span></span> <span class='id identifier rubyid_does'>does</span> <span class='kw'>not</span> <span class='id identifier rubyid_trigger'>trigger</span> <span class='kw'>in</span> <span class='id identifier rubyid_the'>the</span> <span class='id identifier rubyid_workers'>workers</span> <span class='id identifier rubyid_forked'>forked</span> <span class='id identifier rubyid_from'>from</span> <span class='id identifier rubyid_it'>it</span>.</code></pre>
 </li>
 <li>As a general migration guide:
 <pre class="code ruby"><code class="ruby"><span class='op'>-</span> <span class='const'>Copy</span> <span class='id identifier rubyid_any'>any</span> <span class='id identifier rubyid_logic'>logic</span> <span class='id identifier rubyid_within'>within</span> <span class='id identifier rubyid_your'>your</span> <span class='id identifier rubyid_existing'>existing</span> <span class='backtick'>`</span><span class='tstring_content'>before_fork</span><span class='tstring_end'>`</span></span> <span class='id identifier rubyid_hook'>hook</span> <span class='id identifier rubyid_to'>to</span> <span class='id identifier rubyid_the'>the</span> <span class='backtick'>`</span><span class='tstring_content'>before_refork</span><span class='tstring_end'>`</span></span> <span class='id identifier rubyid_hook'>hook</span>.
@@ -197,10 +197,10 @@ connections when forking, so that they are not accidentally copied to the child 
 </ul>
 </li>
 </ul>
-<h2 id="Using_gRPC_with_Puma_in_Clustered_Mode">Using gRPC with Puma in Clustered Mode</h2>
-<p>This guide shows how to set up gRPC with Puma in a clustered environment using Puma's hooks to manage gRPC's lifecycle methods during forking.</p>
+<h2 id="Using_gRPC_with_Puma_in_Cluster_Mode">Using gRPC with Puma in Cluster Mode</h2>
+<p>This guide shows how to set up gRPC with Puma in cluster mode using Puma's hooks to manage gRPC's lifecycle methods during forking.</p>
 <h3 id="The_Problem">The Problem</h3>
-<p>In a clustered Puma setup, you might encounter the following error when using gRPC:</p>
+<p>In cluster mode, you might encounter the following error when using gRPC:</p>
 <pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_grpc'>grpc</span> <span class='id identifier rubyid_cannot'>cannot</span> <span class='id identifier rubyid_be'>be</span> <span class='id identifier rubyid_used'>used</span> <span class='id identifier rubyid_between'>between</span> <span class='id identifier rubyid_calls'>calls</span> <span class='id identifier rubyid_to'>to</span> <span class='const'>GRPC</span>.<span class='id identifier rubyid_prefork'>prefork</span> <span class='kw'>and</span> <span class='const'>GRPC</span>.<span class='id identifier rubyid_postfork_child'>postfork_child</span> <span class='kw'>or</span> <span class='const'>GRPC</span>.<span class='id identifier rubyid_postfork_parent'>postfork_parent</span></code></pre>
 <p>To work correctly, gRPC needs these methods called at specific points in the process lifecycle:</p>
 <ul>
@@ -208,10 +208,10 @@ connections when forking, so that they are not accidentally copied to the child 
 <li><code>GRPC.postfork_child</code>: Called in the child process after forking.</li>
 <li><code>GRPC.postfork_parent</code>: Called in the parent process after forking.</li>
 </ul>
-<p>Puma provides hooks such as <code>before_worker_fork</code>, <code>after_worker_fork</code>, and <code>before_worker_boot</code> to execute code during these lifecycle events. Understanding the behavior of these hooks is key to ensuring gRPC operates correctly in a clustered setup.</p>
+<p>Puma provides hooks such as <code>before_worker_fork</code>, <code>after_worker_fork</code>, and <code>before_worker_boot</code> to execute code during these lifecycle events. Understanding the behavior of these hooks is key to ensuring gRPC operates correctly in cluster mode.</p>
 <h3 id="The_Solution">The Solution</h3>
 <h4 id="Example_Configuration">Example Configuration</h4>
-<p>This configuration integrates gRPC's lifecycle methods in a clustered Puma setup and works whether preloading is enabled or not.</p>
+<p>This configuration integrates gRPC's lifecycle methods in cluster mode and works whether preloading is enabled or not.</p>
 <pre class="code ruby"><code class="ruby"><span class='comment'># config/puma.rb
 </span>
 <span class='id identifier rubyid_is_mac'>is_mac</span> <span class='op'>=</span> <span class='const'>RUBY_PLATFORM</span>.<span class='id identifier rubyid_include?'>include?</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>darwin</span><span class='tstring_end'>&quot;</span></span>)

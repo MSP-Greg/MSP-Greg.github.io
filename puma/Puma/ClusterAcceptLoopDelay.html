@@ -77,7 +77,7 @@
     </tr>
     <tr class='single'>
       <td id='t2_defined_in' class='box_2'>Defined in:</td>
-      <td class='box_rel'><a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/cluster_accept_loop_delay.rb#L54'>lib/puma/cluster_accept_loop_delay.rb</a>      </td>
+      <td class='box_rel'><a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/cluster_accept_loop_delay.rb#L56'>lib/puma/cluster_accept_loop_delay.rb</a>      </td>
     </tr>
   </tbody>
 </table>
@@ -123,9 +123,11 @@ a less busy worker. If a worker has no work to do, it should loop as fast as pos
 <h3 id="Solution_Distribute_requests_across_workers_at_start">Solution: Distribute requests across workers at start</h3>
 <p>For now, both goals are framed as &quot;load balancing&quot; across workers (processes) and achieved through
 the same mechanism of sleeping longer to delay busier workers. Rather than the prior <a href="../Puma.html" title="Puma (module)"><code>::Puma</code></a> 6.x
-and earlier behavior of using a binary on/off sleep value, we increase it an amount proportional
-to the load the server is under, capping the maximum delay to the scenario where all threads are busy
-and the todo list has reached a multiplier of the maximum number of threads.</p>
+and earlier behavior of using a binary on/off sleep value, we scale the delay across two regimes:
+below thread saturation (<code>u &lt;= 1.0</code>), a concave square-root ramp (<code>Math.sqrt(u)</code>) applies earlier
+tie-breaking backpressure as threads become busy (especially on CPU-bound workloads sharing a GVL);
+above saturation (<code>1.0 &lt; u &lt; overload_multiplier</code>), a linear overload ramp scales smoothly to
+<a href="#max_delay-instance_method" title="Puma::ClusterAcceptLoopDelay#max_delay (method)">#max_delay</a> at <code>max_threads * overload_multiplier</code> without over-sleeping during high-concurrency bursts.</p>
 <p>Private: API may change unexpectedly</p>
   </div>
 </div>
@@ -190,11 +192,11 @@ and the todo list has reached a multiplier of the maximum number of threads.</p>
 <div class='tags'>
   
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/cluster_accept_loop_delay.rb#L58-L69'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/cluster_accept_loop_delay.rb#L60-L73'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='58' data-end='69'></pre>
+  <pre class='lines_num' data-start='60' data-end='73'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'lib/puma/cluster_accept_loop_delay.rb', line 58</span></pre>
+<pre><span class='info file'># File 'lib/puma/cluster_accept_loop_delay.rb', line 60</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span>(
@@ -208,6 +210,8 @@ and the todo list has reached a multiplier of the maximum number of threads.</p>
 
   <span class='comment'># Reach maximum delay when `max_threads * overload_multiplier` is reached in the system
 </span>  <span class='ivar'>@overload_multiplier</span> <span class='op'>=</span> <span class='float'>25.0</span>
+  <span class='ivar'>@knee_base</span> <span class='op'>=</span> <span class='float'>1.25</span> <span class='op'>/</span> <span class='ivar'>@overload_multiplier</span>
+  <span class='ivar'>@overload_slope</span> <span class='op'>=</span> (<span class='float'>1.0</span> <span class='op'>-</span> <span class='ivar'>@knee_base</span>) <span class='op'>/</span> (<span class='ivar'>@overload_multiplier</span> <span class='op'>-</span> <span class='float'>1.0</span>)
 <span class='kw'>end</span>
 </pre>
   </div>
@@ -219,11 +223,11 @@ and the todo list has reached a multiplier of the maximum number of threads.</p>
   <h3 class='signature ro first'>
     #<strong>max_delay</strong>   <span class="extras">(<span class='readonly'>readonly</span>)</span>
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/cluster_accept_loop_delay.rb#L55-L55'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/cluster_accept_loop_delay.rb#L57-L57'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='55' data-end='55'></pre>
+  <pre class='lines_num' data-start='57' data-end='57'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'lib/puma/cluster_accept_loop_delay.rb', line 55</span></pre>
+<pre><span class='info file'># File 'lib/puma/cluster_accept_loop_delay.rb', line 57</span></pre>
 <pre class='code ruby'>
 
 <span class='id identifier rubyid_attr_reader'>attr_reader</span> <span class='symbeg'>:</span><span class='id identifier rubyid_max_delay'>max_delay</span>
@@ -236,11 +240,11 @@ and the todo list has reached a multiplier of the maximum number of threads.</p>
   <h3 class='signature ro'>
     #<strong>on?</strong>  &#x21d2; <code>Boolean</code>  <span class="extras">(<span class='readonly'>readonly</span>)</span>
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/cluster_accept_loop_delay.rb#L71-L73'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/cluster_accept_loop_delay.rb#L75-L77'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='71' data-end='73'></pre>
+  <pre class='lines_num' data-start='75' data-end='77'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'lib/puma/cluster_accept_loop_delay.rb', line 71</span></pre>
+<pre><span class='info file'># File 'lib/puma/cluster_accept_loop_delay.rb', line 75</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_on?'>on?</span>
@@ -260,14 +264,14 @@ and the todo list has reached a multiplier of the maximum number of threads.</p>
   <div class='discussion'>
     <p>We want the extreme values of this delay to be known (minimum and maximum) as well as
 a predictable curve between the two. i.e. no step functions or hard cliffs.</p>
-<p>Return value is always numeric. Returns 0 if there should be no delay.</p>
+<p>Return value is always a Float. Returns 0.0 if there should be no delay.</p>
   </div>
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/cluster_accept_loop_delay.rb#L79-L89'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/cluster_accept_loop_delay.rb#L83-L100'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='79' data-end='89'></pre>
+  <pre class='lines_num' data-start='83' data-end='100'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'lib/puma/cluster_accept_loop_delay.rb', line 79</span></pre>
+<pre><span class='info file'># File 'lib/puma/cluster_accept_loop_delay.rb', line 83</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_calculate'>calculate</span>(
@@ -277,9 +281,16 @@ a predictable curve between the two. i.e. no step functions or hard cliffs.</p>
 </span>  <span class='comment'># if the pool needs to be reaped. The busy thread plus todo count may go over this value by a large amount.
 </span>  <span class='label'>max_threads:</span>
 )
-  <span class='id identifier rubyid_max_value'>max_value</span> <span class='op'>=</span> <span class='ivar'>@overload_multiplier</span> <span class='op'>*</span> <span class='id identifier rubyid_max_threads'>max_threads</span>
-  <span class='comment'># Approaches max delay when `busy_threads_plus_todo` approaches `max_value`
-</span>  <span class='kw'>return</span> <span class='id identifier rubyid_max_delay'><a href="#max_delay-instance_method" title="Puma::ClusterAcceptLoopDelay#max_delay (method)">max_delay</a></span> <span class='op'>*</span> <span class='id identifier rubyid_busy_threads_plus_todo'>busy_threads_plus_todo</span>.<span class='id identifier rubyid_clamp'>clamp</span>(<span class='int'>0</span><span class='comma'>,</span> <span class='id identifier rubyid_max_value'>max_value</span>) <span class='op'>/</span> <span class='id identifier rubyid_max_value'>max_value</span>
+  <span class='kw'>return</span> <span class='float'>0.0</span> <span class='kw'>if</span> <span class='ivar'>@max_delay</span> <span class='op'>==</span> <span class='int'>0</span> <span class='op'>||</span> <span class='id identifier rubyid_busy_threads_plus_todo'>busy_threads_plus_todo</span> <span class='op'>&lt;=</span> <span class='int'>0</span>
+
+  <span class='id identifier rubyid_u'>u</span> <span class='op'>=</span> <span class='id identifier rubyid_busy_threads_plus_todo'>busy_threads_plus_todo</span>.<span class='id identifier rubyid_to_f'>to_f</span> <span class='op'>/</span> <span class='id identifier rubyid_max_threads'>max_threads</span>.<span class='id identifier rubyid_to_f'>to_f</span>
+  <span class='kw'>if</span> <span class='id identifier rubyid_u'>u</span> <span class='op'>&lt;=</span> <span class='float'>1.0</span>
+    <span class='kw'>return</span> <span class='ivar'>@max_delay</span> <span class='op'>*</span> <span class='ivar'>@knee_base</span> <span class='op'>*</span> <span class='const'>Math</span>.<span class='id identifier rubyid_sqrt'>sqrt</span>(<span class='id identifier rubyid_u'>u</span>)
+  <span class='kw'>elsif</span> <span class='id identifier rubyid_u'>u</span> <span class='op'>&gt;=</span> <span class='ivar'>@overload_multiplier</span>
+    <span class='kw'>return</span> <span class='ivar'>@max_delay</span>
+  <span class='kw'>else</span>
+    <span class='kw'>return</span> <span class='ivar'>@max_delay</span> <span class='op'>*</span> (<span class='ivar'>@knee_base</span> <span class='op'>+</span> <span class='ivar'>@overload_slope</span> <span class='op'>*</span> (<span class='id identifier rubyid_u'>u</span> <span class='op'>-</span> <span class='float'>1.0</span>))
+  <span class='kw'>end</span>
 <span class='kw'>end</span>
 </pre>
   </div>
