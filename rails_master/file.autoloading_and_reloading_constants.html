@@ -63,72 +63,141 @@
 <div id='content' class='file'>
 <p><strong>DO NOT READ THIS FILE ON GITHUB, GUIDES ARE PUBLISHED ON <a href="https://guides.rubyonrails.org">https://guides.rubyonrails.org</a>.</strong></p>
 <h1 id="Autoloading_and_Reloading_Constants">Autoloading and Reloading Constants</h1>
-<p>This guide documents how autoloading and reloading works in <code>zeitwerk</code> mode.</p>
+<p>This guide documents how autoloading, reloading, and eager loading work.</p>
 <p>After reading this guide, you will know:</p>
 <ul>
-<li>Related Rails configuration</li>
-<li>Project structure</li>
-<li>Autoloading, reloading, and eager loading</li>
-<li>Single Table Inheritance</li>
-<li>And more</li>
+<li>The difference between autoloading, reloading, and eager loading</li>
+<li>Configuration options and directory structure for autoloading</li>
+<li>The difference between the <em>main</em> and <em>once</em> autoloaders</li>
+<li>Considerations for engines and Single Table Inheritance</li>
+<li>How to customize inflection rules for file names and namespaces</li>
+<li>How to troubleshoot autoloading</li>
 </ul>
 <hr />
 <h2 id="Introduction">Introduction</h2>
-<p>INFO. This guide documents autoloading, reloading, and eager loading in <a href="Rails.html" title="Rails (module)"><code>Rails</code></a> applications.</p>
-<p>In an ordinary Ruby program, you explicitly load the files that define classes and modules you want to use. For example, the following controller refers to <code>ApplicationController</code> and <code>Post</code>, and you'd normally issue <code>require</code> calls for them:</p>
-<pre class="code ruby"><code class="ruby"><span class='comment'># DO NOT DO THIS.
+<p>In order to understand how autoloading works and why autoloading exists in <a href="Rails.html" title="Rails (module)"><code>Rails</code></a>, it is useful to understand the following about Ruby.</p>
+<p>In Ruby, the name of a class or module is a constant. Furthermore, there is no
+inherent relationship between a file's name and the constants it defines.
+Nothing connects the file <code>user.rb</code> to the constant <code>User</code>.</p>
+<p>That means an ordinary Ruby program has to load files explicitly before using
+the constants they define. When Ruby executes a <code>require</code> call, the classes
+and modules defined in that file come into existence.</p>
+<p>For example, the <code>PostsController</code> class below refers to <code>ApplicationController</code>
+and <code>Post</code>. If this was an ordinary Ruby program, you would need to call
+<code>require</code> at the top of the file to ensure they're available for use:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># -----------------------
+</span><span class='comment'># Do not do this in Rails
 </span><span class='id identifier rubyid_require'>require</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>application_controller</span><span class='tstring_end'>&quot;</span></span>
 <span class='id identifier rubyid_require'>require</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>post</span><span class='tstring_end'>&quot;</span></span>
-<span class='comment'># DO NOT DO THIS.
+<span class='comment'># -----------------------
 </span>
 <span class='kw'>class</span> <span class='const'>PostsController</span> <span class='op'>&lt;</span> <span class='const'>ApplicationController</span>
   <span class='kw'>def</span> <span class='id identifier rubyid_index'>index</span>
     <span class='ivar'>@posts</span> <span class='op'>=</span> <span class='const'>Post</span>.<span class='id identifier rubyid_all'>all</span>
   <span class='kw'>end</span>
 <span class='kw'>end</span></code></pre>
-<p>This is not the case in Rails applications, where application classes and modules are just available everywhere without <code>require</code> calls:</p>
+<p>However, as you've likely seen, there are no explicit <code>require</code> calls in a Rails controller. Classes and modules are automatically loaded and available in a Rails application without a <code>require</code>:</p>
 <pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>PostsController</span> <span class='op'>&lt;</span> <span class='const'>ApplicationController</span>
   <span class='kw'>def</span> <span class='id identifier rubyid_index'>index</span>
     <span class='ivar'>@posts</span> <span class='op'>=</span> <span class='const'>Post</span>.<span class='id identifier rubyid_all'>all</span>
   <span class='kw'>end</span>
 <span class='kw'>end</span></code></pre>
-<p>Rails <em>autoloads</em> them on your behalf if needed. This is possible thanks to a couple of <a href="https://github.com/fxn/zeitwerk">Zeitwerk</a> loaders Rails sets up on your behalf, which provide autoloading, reloading, and eager loading.</p>
-<p>On the other hand, those loaders do not manage anything else. In particular, they do not manage the Ruby standard library, gem dependencies, Rails components themselves, or even (by default) the application <code>lib</code> directory. That code has to be loaded as usual.</p>
-<h2 id="Project_Structure">Project Structure</h2>
-<p>In a Rails application, file names have to match the constants they define, with directories acting as namespaces.</p>
-<p>For example, the file <code>app/helpers/users_helper.rb</code> should define <code>UsersHelper</code> and the file <code>app/controllers/admin/payments_controller.rb</code> should define <code>Admin::PaymentsController</code>.</p>
-<p>By default, Rails configures Zeitwerk to inflect file names with <code>String#camelize</code>. For example, it expects that <code>app/controllers/users_controller.rb</code> defines the constant <code>UsersController</code> because that is what <code>&quot;users_controller&quot;.camelize</code> returns.</p>
-<p>The section <em>Customizing Inflections</em> below documents ways to override this default.</p>
-<p>Please, check the <a href="https://github.com/fxn/zeitwerk#file-structure">Zeitwerk documentation</a> for further details.</p>
-<h2 id="config_autoload_paths">config.autoload_paths</h2>
-<p>We refer to the list of application directories whose contents are to be autoloaded and (optionally) reloaded as <em>autoload paths</em>. For example, <code>app/models</code>. Such directories represent the root namespace: <code>Object</code>.</p>
-<p>INFO. Autoload paths are called <em>root directories</em> in Zeitwerk documentation, but we'll stay with &quot;autoload path&quot; in this guide.</p>
-<p>Within an autoload path, file names must match the constants they define as documented <a href="https://github.com/fxn/zeitwerk#file-structure">here</a>.</p>
-<p>By default, the autoload paths of an application consist of all the subdirectories of <code>app</code> that exist when the application boots ---except for <code>assets</code>, <code>javascript</code>, and <code>views</code>--- plus the autoload paths of engines it might depend on.</p>
+<p>This is possible thanks to the <a href="https://github.com/fxn/zeitwerk">Zeitwerk</a>
+library, which sets up loaders in your Rails application that provide
+autoloading (as well as reloading and eager loading).</p>
+<p>NOTE: Zeitwerk is present in every Rails application and automatically set up
+and initialized during the boot process.</p>
+<h3 id="What_is_Autoloading_">What is Autoloading?</h3>
+<p>The idea behind autoloading is to load constants the first time they are referenced, and do so automatically in the &quot;background&quot; (without an explicit require statement). These constants typically are your application classes and modules, though they could also store any other Ruby object like integers or strings.</p>
+<p>One question to consider is: <em>when</em> should constants be loaded? Autoloading,
+reloading, and eager loading are three different answers to that question: on
+first reference (autoloading), all at once during boot (eager loading), or again
+after a file changes (reloading). See <a href="#eager-loading">Eager Loading</a> and
+<a href="#reloading">Reloading</a> for more detail on those. We focus on how autoloading
+works here.</p>
+<p>There are two autoloaders: <code>main</code> and <code>once</code>. The <code>main</code> autoloader manages
+reloadable code, which is nearly everything you write, including everything in
+the <code>app</code> directory. The <code>once</code> autoloader's purpose is to manage code that is
+autoloaded but never reloaded. Both load code the same way, reloading vs. not is
+the only difference between them.</p>
+<p>Another question is: <em>which</em> files are autoloaded? The Zeitwerk loaders manage
+the code in your application's autoload paths, which by default are all
+subdirectories of the <code>app</code> directory. Zeitwerk also manages the <code>lib</code> directory
+when <code>config.autoload_lib</code> is configured (as explained
+<a href="#autoloading-lib">later</a>). Zeitwerk loaders do <em>not</em> manage the Ruby standard
+library, gem dependencies, or the Rails components themselves. That code has to
+be loaded as usual, with a <code>require</code>.</p>
+<h3 id="How_Autoloading_Works">How Autoloading Works</h3>
+<p>Autoloading relies on the directory structure and file naming convention.
+In a Rails application (unlike ordinary Ruby programs), file names have to match the constants they define, with directories acting as namespaces. For example:</p>
+<ul>
+<li>file <code>app/helpers/users_helper.rb</code> should define <code>UsersHelper</code></li>
+<li>file <code>app/controllers/admin/payments_controller.rb</code> should define <code>Admin::PaymentsController</code>.</li>
+</ul>
+<p>NOTE: Rails configures Zeitwerk to infer file names using the <a href="https://api.rubyonrails.org/classes/String.html#method-i-camelize"><code>String#camelize</code></a> method. For example, it expects that <code>app/controllers/users_controller.rb</code> defines the constant <code>UsersController</code> because that is what <code>&quot;users_controller&quot;.camelize</code> returns. The section <a href="#customizing-file-names-and-defined-constants">Customizing Inflections</a> below documents ways to override this default.</p>
+<p>Because file names carry that information, Rails can determine which file
+defines which constant by its directory and file name alone.</p>
+<p>Rails sets up loaders that build this map from the autoload paths during the
+application's boot process. For each constant, the loaders register a lazy-load
+hook with Ruby's built-in
+<a href="https://www.rubydoc.info/stdlib/core/Module:autoload"><code>Module#autoload</code></a>, that
+lists the file defining that constant:</p>
+<pre class="code ruby"><code class="ruby"><span class='const'><a href="Object.html" title="Object (class)">Object</a></span>.<span class='id identifier rubyid_autoload'>autoload</span>(<span class='symbeg'>:</span><span class='const'>User</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_root'><a href="Rails.html#root-class_method" title="Rails.root (method)">root</a></span><span class='embexpr_end'>}</span><span class='tstring_content'>/app/models/user.rb</span><span class='tstring_end'>&quot;</span></span>)</code></pre>
+<p>The first time your application references <code>User</code> and finds no such constant
+defined, Ruby consults the loader's registered entries, and loads the file
+(using <code>require</code>). This is how autoloading works and is why you do not have to
+write explicit <code>require</code> calls for the application classes and modules that
+Zeitwerk manages.</p>
+<h2 id="Adding_Autoload_Paths">Adding Autoload Paths</h2>
+<p>We refer to the list of application directories whose contents are autoloaded and (optionally) reloaded as <em>autoload paths</em>. For example, <code>app/models/concerns</code> is an authoload path by default since it's inside <code>app</code>.</p>
+<p>Files directly inside the authload path define top-level constants, so
+<code>app/models/user.rb</code> defines <code>User</code>, not <code>Models::User</code>. In Ruby, top-level
+constants belong to <code>Object</code>, so Zeitwerk describes autoload paths as
+representing the root namespace. Directories <em>inside</em> an autoload path act as
+namespaces, so <code>app/models/billing/invoice.rb</code> defines <code>Billing::Invoice</code>.</p>
+<p>INFO: Autoload paths are called <em>root directories</em> in Zeitwerk documentation, but we'll stay with &quot;autoload path&quot; in this guide.</p>
+<p>By default, the autoload paths of an application consist of all the subdirectories of <code>app</code> that exist when the application boots, except for <code>assets</code>, <code>javascript</code>, and <code>views</code>, plus the autoload paths of engines it might depend on.</p>
 <p>For example, if <code>UsersHelper</code> is implemented in <code>app/helpers/users_helper.rb</code>, the module is autoloadable, you do not need (and should not write) a <code>require</code> call for it:</p>
 <pre class="code bash"><code class="bash">$ bin/rails runner &#39;p UsersHelper&#39;
 UsersHelper
 </code></pre>
-<p>Rails adds custom directories under <code>app</code> to the autoload paths automatically. For example, if your application has <code>app/presenters</code>, you don't need to configure anything in order to autoload presenters; it works out of the box.</p>
+<p>Rails adds custom directories under <code>app</code> to the autoload paths automatically. For example, if your application has <code>app/presenters</code>, you don't need to configure anything in order to autoload presenters.</p>
 <p>The array of default autoload paths can be extended by pushing to <code>config.autoload_paths</code>, in <code>config/application.rb</code> or <code>config/environments/*.rb</code>. For example:</p>
 <pre class="code ruby"><code class="ruby"><span class='kw'>module</span> <span class='const'>MyApplication</span>
   <span class='kw'>class</span> <span class='const'>Application</span> <span class='op'>&lt;</span> <span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span><span class='op'>::</span><span class='const'><a href="Rails/Application.html" title="Rails::Application (class)">Application</a></span>
     <span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_autoload_paths'>autoload_paths</span> <span class='op'>&lt;&lt;</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_root'>root</span><span class='embexpr_end'>}</span><span class='tstring_content'>/extras</span><span class='tstring_end'>&quot;</span></span>
   <span class='kw'>end</span>
 <span class='kw'>end</span></code></pre>
-<p>Also, engines can push in body of the engine class and in their own <code>config/environments/*.rb</code>.</p>
+<p>Also, engines can do this in the body of the engine class and in their own <code>config/environments/*.rb</code>. See <a href="#autoloading-in-engines">engines section</a> below for more details on autoloading with engines.</p>
 <p>WARNING. Please do not mutate <code>ActiveSupport::Dependencies.autoload_paths</code>; the public interface to change autoload paths is <code>config.autoload_paths</code>.</p>
 <p>WARNING: You cannot autoload code in the autoload paths while the application boots. In particular, directly in <code>config/initializers/*.rb</code>. Please check <a href="#autoloading-when-the-application-boots"><em>Autoloading when the application boots</em></a> down below for valid ways to do that.</p>
 <p>The autoload paths are managed by the <code>Rails.autoloaders.main</code> autoloader.</p>
-<h2 id="config_autoload_lib_ignore_">config.autoload_lib(ignore:)</h2>
-<p>By default, the <code>lib</code> directory does not belong to the autoload paths of applications or engines.</p>
-<p>The configuration method <code>config.autoload_lib</code> adds the <code>lib</code> directory to <code>config.autoload_paths</code> and <code>config.eager_load_paths</code>. It has to be invoked from <code>config/application.rb</code> or <code>config/environments/*.rb</code>, and it is not available for engines.</p>
-<p>Normally, <code>lib</code> has subdirectories that should not be managed by the autoloaders. Please, pass their name relative to <code>lib</code> in the required <code>ignore</code> keyword argument. For example:</p>
-<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_autoload_lib'>autoload_lib</span>(<span class='label'>ignore:</span> <span class='qwords'><span class='qwords_beg'>%w(</span><span class='tstring_content'>assets</span><span class='words_sep'> </span><span class='tstring_content'>tasks</span><span class='tstring_end'>)</span></span>)</code></pre>
-<p>Why? While <code>assets</code> and <code>tasks</code> share the <code>lib</code> directory with regular Ruby code, their contents are not meant to be reloaded or eager loaded.</p>
-<p>The <code>ignore</code> list should have all <code>lib</code> subdirectories that do not contain files with <code>.rb</code> extension, or that should not be reloaded or eager loaded. For example,</p>
+<h2 id="Autoloading_lib_">Autoloading <code>lib</code></h2>
+<p>By default, the <code>lib</code> directory is not in the autoload paths of applications or engines. The configuration method <code>config.autoload_lib</code> adds the <code>lib</code> directory to <code>config.autoload_paths</code> and <code>config.eager_load_paths</code>. It can be invoked from <code>config/application.rb</code> or <code>config/environments/*.rb</code>:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># config/application.rb
+</span><span class='kw'>module</span> <span class='const'>MyApp</span>
+  <span class='kw'>class</span> <span class='const'>Application</span> <span class='op'>&lt;</span> <span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span><span class='op'>::</span><span class='const'><a href="Rails/Application.html" title="Rails::Application (class)">Application</a></span>
+    <span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_autoload_lib'>autoload_lib</span>(<span class='label'>ignore:</span> <span class='qwords'><span class='qwords_beg'>%w(</span><span class='tstring_content'>assets</span><span class='words_sep'> </span><span class='tstring_content'>tasks</span><span class='tstring_end'>)</span></span>)
+  <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<p>With that in place, <code>lib</code> follows the same naming convention as the rest of your
+application: <code>lib/payment_gateway.rb</code> defines <code>PaymentGateway</code>, and no <code>require</code>
+call is needed to use it.</p>
+<p>The <code>lib</code> directory may have subdirectories that should not be managed by the
+autoloaders. You can pass their name relative to <code>lib</code> in the required <code>ignore</code>
+keyword argument, as shown above: <code>ignore: %w(assets tasks)</code>.</p>
+<p>Zeitwerk ignores files that do not have a <code>.rb</code> extension, so a <code>.rake</code>, <code>.js</code>,
+or <code>.css</code> file is never autoloaded, reloaded, or eager loaded even if it sits in
+an autoload path. But the loaders still have to scan the project tree to find
+the <code>.rb</code> files they do manage. Telling them a subdirectory holds no Ruby lets
+them skip it and that is the reason for an explicit <code>ignore</code> list.</p>
+<p>Since <code>lib/assets</code> typically holds no Ruby files and <code>lib/tasks</code> holds Rake
+tasks with <code>.rake</code> extension, they are on the ignore list.</p>
+<p>The <code>ignore</code> list should have all <code>lib</code> subdirectories that do not contain files
+with <code>.rb</code> extension, or that should not be reloaded or eager loaded. A complete
+ignore list may look like this:</p>
 <pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_autoload_lib'>autoload_lib</span>(<span class='label'>ignore:</span> <span class='qwords'><span class='qwords_beg'>%w(</span><span class='tstring_content'>assets</span><span class='words_sep'> </span><span class='tstring_content'>tasks</span><span class='words_sep'> </span><span class='tstring_content'>templates</span><span class='words_sep'> </span><span class='tstring_content'>generators</span><span class='words_sep'> </span><span class='tstring_content'>middleware</span><span class='tstring_end'>)</span></span>)</code></pre>
-<p><code>config.autoload_lib</code> is not available before 7.1, but you can still emulate it as long as the application uses Zeitwerk:</p>
+<p>Note that the <code>config.autoload_lib</code> is not available before Rails version 7.1, but you can emulate it, as shown below, as long as the application uses Zeitwerk:</p>
 <pre class="code ruby"><code class="ruby"><span class='comment'># config/application.rb
 </span><span class='kw'>module</span> <span class='const'>MyApp</span>
   <span class='kw'>class</span> <span class='const'>Application</span> <span class='op'>&lt;</span> <span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span><span class='op'>::</span><span class='const'><a href="Rails/Application.html" title="Rails::Application (class)">Application</a></span>
@@ -146,38 +215,147 @@ UsersHelper
     <span class='comment'># ...
 </span>  <span class='kw'>end</span>
 <span class='kw'>end</span></code></pre>
-<h2 id="config_autoload_once_paths">config.autoload_once_paths</h2>
-<p>You may want to be able to autoload classes and modules without reloading them. The <code>autoload_once_paths</code> configuration stores code that can be autoloaded, but won't be reloaded.</p>
-<p>By default, this collection is empty, but you can extend it pushing to <code>config.autoload_once_paths</code>. You can do so in <code>config/application.rb</code> or <code>config/environments/*.rb</code>. For example:</p>
+<p>NOTE: <code>config.autoload_lib</code> is not available for engines.</p>
+<h2 id="Eager_Loading">Eager Loading</h2>
+<p>In production-like environments it's generally better to load all the application code when the application boots. Eager loading puts everything in memory ready to serve requests right away, and it is also <a href="https://en.wikipedia.org/wiki/Copy-on-write">CoW</a>-friendly (which means Zeitwerk
+defines every constant up front, before the server forks its workers, so those
+workers share the loaded code in memory rather than each holding its own copy,
+reducing total memory use).</p>
+<p>Eager loading is controlled by the flag [<code>config.eager_load</code>][]. By default, <code>development</code> does not eager load, <code>test</code> eager loads if the environment variable <code>CI</code> is present, and <code>production</code> eager loads.</p>
+<p>For Rake tasks, the value assigned to <code>config.eager_load</code> is replaced with [<code>config.rake_eager_load</code>][]. By default, this is <code>false</code> in <code>development</code> and <code>production</code>, and matches <code>config.eager_load</code> in <code>test</code>.</p>
+<p>WARNING: The order in which files are eager-loaded is undefined.</p>
+<p>During eager loading, Rails invokes the <code>Zeitwerk::Loader.eager_load_all</code>
+method. Any gem that manages its own code with Zeitwerk sets up a loader too, so
+your application's loaders are not the only ones in the process. The
+<code>eager_load_all</code> method broadcasts <code>eager_load</code> to all loaders and ensures all
+gem dependencies managed by Zeitwerk are eager-loaded too.</p>
+<p>NOTE: The more accurate terminology would be <em>eager</em> (upfront) vs. <em>lazy</em> (on
+demand) loading. You are <em>autoloading</em> in both cases or whenever you don't
+explicitly use <code>require</code>. Eager loading is a recursive autoload because while
+you eager load, top-level references like modules in include calls or
+superclasses may have not been loaded yet. In that case, they are autoloaded.
+However, since the &quot;autoloading vs. &quot;eager loading&quot; terminology has been used
+for decades, this guide preserves it.</p>
+<h2 id="Reloading">Reloading</h2>
+<p>Rails automatically reloads classes and modules if application files in the autoload paths change (in <code>development</code>). More precisely, if the web server is running and application files have been modified, Rails unloads all autoloaded constants managed by the <code>main</code> autoloader just before the next request is processed. That way, application classes or modules used during that request will be autoloaded again, thus picking up their current implementation in the file system.</p>
+<p>Reloading can be enabled or disabled. The setting that controls this behavior is [<code>config.enable_reloading</code>][], which is <code>true</code> by default in <code>development</code> mode, and <code>false</code> by default in <code>production</code> and <code>test</code> modes. For backwards compatibility, Rails also supports <code>config.cache_classes</code>, which is equivalent to <code>!config.enable_reloading</code>.</p>
+<p>Rails uses an evented file monitor to detect file changes by default.  It can be configured instead to detect file changes by walking the autoload paths. This is controlled by the [<code>config.file_watcher</code>][] setting.</p>
+<p>In a Rails console, there is no file watcher regardless of the value of <code>config.enable_reloading</code>. You generally want a console session to be served by a consistent, non-changing set of application classes and modules. It would be confusing to have code automatically reloaded in the middle of a console session.</p>
+<p>However, you can explicitly reload in the console by executing <code>reload!</code>:</p>
+<pre class="code irb"><code class="irb">irb(main):001:0&gt; User.object_id
+=&gt; 70136277390120
+irb(main):002:0&gt; reload!
+Reloading...
+=&gt; true
+irb(main):003:0&gt; User.object_id
+=&gt; 70136284426020
+</code></pre>
+<p>As you can see, the class object stored in the <code>User</code> constant is different after reloading. Reloading does <em>not</em> update an existing <code>User</code> object, it loads a new object.</p>
+<h3 id="Reloading_and_Stale_Objects">Reloading and Stale Objects</h3>
+<p>It is important to understand that Ruby does not have a way to truly reload
+classes and modules in memory and have that reflected everywhere they are
+already used. So reloading works by unloading instead. Rails removes the
+constants it defined, and lets them be autoloaded again on the next reference.</p>
+<p>Technically, &quot;unloading&quot; <code>User</code> means removing the constant with
+<code>Object.send(:remove_const, &quot;User&quot;)</code>. Rails also forgets that the file was ever
+loaded, so that referencing <code>User</code> again loads <code>app/models/user.rb</code> afresh and
+defines a new class.</p>
+<p>For example, the Rails console session below illustrates this:</p>
+<pre class="code irb"><code class="irb">irb&gt; joe = User.new
+irb&gt; reload!
+irb&gt; alice = User.new
+irb&gt; joe.class == alice.class
+=&gt; false
+</code></pre>
+<p><code>joe</code> is an instance of the original <code>User</code> class. After a reload, the <code>User</code> constant evaluates to a different, reloaded class. <code>alice</code> is an instance of the newly loaded <code>User</code>, but <code>joe</code> is not — his class is stale. You may define <code>joe</code> again, start an IRB subsession, or just launch a new console instead of calling <code>reload!</code>.</p>
+<p>Another situation in which you may find this gotcha is subclassing reloadable classes in a place that is not reloaded:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># lib/vip_user.rb
+</span><span class='kw'>class</span> <span class='const'>VipUser</span> <span class='op'>&lt;</span> <span class='const'>User</span>
+<span class='kw'>end</span></code></pre>
+<p>If <code>User</code> is reloaded, since <code>VipUser</code> is not, the superclass of <code>VipUser</code> is the original stale <code>User</code> class (the example assumes <code>lib</code> is not in the autoload paths and hence <code>VipUser</code>  inside <code>lib</code> won't be reloaded).</p>
+<p>The consequence is that the stale object keeps behaving as it did when it was
+first loaded. Your edits are on disk and in the reloaded class, but the stale
+object does not see them: methods you added are missing, methods you deleted are
+still there, and in the <code>VipUser</code> case, instances of a class that looks like it
+inherits from <code>User</code> no longer share <code>User</code>'s ancestry. No errors are raised.</p>
+<p>WARNING: Do not cache reloadable classes or modules.</p>
+<p>The solution is one of two moves. Either <strong>store the name instead of the
+object</strong>, and resolve it when you need it, so every lookup goes through the
+constant and picks up the current class:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># Instead of holding on to the class object.
+</span><span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_user_model'>user_model</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>User</span><span class='tstring_end'>&quot;</span></span>
+
+<span class='comment'># Later, at run time:
+</span><span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_user_model'>user_model</span>.<span class='id identifier rubyid_constantize'>constantize</span></code></pre>
+<p>Or <strong>make the code non-reloadable</strong>, so there is no new object to miss. Code
+whose identity must be stable belongs in the autoload once paths, or in <code>lib</code>
+loaded with an ordinary <code>require</code>. In the <code>VipUser</code> example above, the real fix
+is the reverse of the usual advice though: the problem is not that <code>VipUser</code> lives in
+<code>lib</code>, it is that a non-reloadable class subclasses a reloadable one. Move
+<code>VipUser</code> into <code>app</code> so both reload together.</p>
+<p>Which move applies depends on who is holding the reference. If it is your own
+application code, moving the class into <code>app</code> is usually right. If it is
+something outside the reload cycle — the middleware stack, a framework
+registry, an engine's configuration — you cannot make that side reload, so pass
+a name or make the referent non-reloadable.</p>
+<p>WARNING: Do not cache reloadable classes or modules.</p>
+<h2 id="Autoloading_Without_Reloading_autoload_once_paths_">Autoloading Without Reloading (<code>autoload_once_paths</code>)</h2>
+<p>You may need to be able to autoload classes and modules <em>without</em> reloading them. The <code>autoload_once_paths</code> configuration specifies code that can be autoloaded, but won't be reloaded.</p>
+<p>By default, the <code>autoload_once_paths</code> is empty, but you can add to it by pushing to <code>config.autoload_once_paths</code>. You can do so in <code>config/application.rb</code> or <code>config/environments/*.rb</code>. For example:</p>
 <pre class="code ruby"><code class="ruby"><span class='kw'>module</span> <span class='const'>MyApplication</span>
   <span class='kw'>class</span> <span class='const'>Application</span> <span class='op'>&lt;</span> <span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span><span class='op'>::</span><span class='const'><a href="Rails/Application.html" title="Rails::Application (class)">Application</a></span>
     <span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_autoload_once_paths'>autoload_once_paths</span> <span class='op'>&lt;&lt;</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_root'>root</span><span class='embexpr_end'>}</span><span class='tstring_content'>/app/serializers</span><span class='tstring_end'>&quot;</span></span>
   <span class='kw'>end</span>
 <span class='kw'>end</span></code></pre>
-<p>Also, engines can push in body of the engine class and in their own <code>config/environments/*.rb</code>.</p>
-<p>INFO. If <code>app/serializers</code> is pushed to <code>config.autoload_once_paths</code>, Rails no longer considers this an autoload path, despite being a custom directory under <code>app</code>. This setting overrides that rule.</p>
-<p>This is key for classes and modules that are cached in places that survive reloads, like the Rails framework itself.</p>
-<p>For example, Active Job serializers are stored inside Active Job:</p>
+<p>Engines can do the same, either in the body of the engine class itself or in
+their own <code>config/environments/*.rb</code> file.</p>
+<p>NOTE: If <code>app/serializers</code> is pushed to <code>config.autoload_once_paths</code>, Rails no longer considers this an autoload path, despite being a custom directory under <code>app</code>. The <code>autoload_once_paths</code> setting overrides that default.</p>
+<p>The need to not reload arises whenever something outside the reload cycle holds
+on to your class or module such as the Rails framework, an engine, or a
+middleware stack. Reloading such a class produces a new object that is unused.
+Making the class non-reloadable removes the discrepancy and ensures there is
+only ever one object.</p>
+<p>For an example of classes and modules that are cached in places that survive reloads, consider the Active Job serializers which are stored inside Active Job:</p>
 <pre class="code ruby"><code class="ruby"><span class='comment'># config/initializers/custom_serializers.rb
 </span><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_application'><a href="Rails.html#application-class_method" title="Rails.application (method)">application</a></span>.<span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_active_job'>active_job</span>.<span class='id identifier rubyid_custom_serializers'>custom_serializers</span> <span class='op'>&lt;&lt;</span> <span class='const'>MoneySerializer</span></code></pre>
-<p>and Active Job itself is not reloaded when there's a reload, only application and engines code in the autoload paths is.</p>
-<p>Making <code>MoneySerializer</code> reloadable would be confusing, because reloading an edited version would have no effect on that class object stored in Active Job. Indeed, if <code>MoneySerializer</code> was reloadable, starting with Rails 7 such initializer would raise a <code>NameError</code>.</p>
-<p>Another use case is when engines decorate framework classes:</p>
+<p>Active Job itself is not reloaded during a reload, only application and engines code in the autoload paths is reloaded.</p>
+<p>Making <code>MoneySerializer</code> reloadable would be confusing, because reloading an edited version would have no effect on the class object already stored within Active Job.</p>
+<p>Another use case for not reloading and using <code>autoload_once_paths</code> is when engines decorate framework classes:</p>
 <pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_initializer'>initializer</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>decorate ActionController::Base</span><span class='tstring_end'>&quot;</span></span> <span class='kw'>do</span>
   <span class='const'><a href="ActiveSupport.html" title="ActiveSupport (module)">ActiveSupport</a></span>.<span class='id identifier rubyid_on_load'><a href="ActiveSupport/LazyLoadHooks.html#on_load-instance_method" title="ActiveSupport::LazyLoadHooks#on_load (method)">on_load</a></span>(<span class='symbeg'>:</span><span class='id identifier rubyid_action_controller_base'>action_controller_base</span>) <span class='kw'>do</span>
     <span class='id identifier rubyid_include'>include</span> <span class='const'>MyDecoration</span>
   <span class='kw'>end</span>
 <span class='kw'>end</span></code></pre>
-<p>There, the module object stored in <code>MyDecoration</code> by the time the initializer runs becomes an ancestor of <code>ActionController::Base</code>, and reloading <code>MyDecoration</code> is pointless, it won't affect that ancestor chain.</p>
-<p>Classes and modules from the autoload once paths can be autoloaded in <code>config/initializers</code>. So, with that configuration this works:</p>
+<p>When the above initializer runs, <code>include</code> inserts the module object
+<code>MyDecoration</code> currently refers to into the ancestor chain of
+<code>ActionController::Base</code>. The chain holds that object directly. If
+<code>MyDecoration</code> were reloadable, a reload would define a new module, but the
+ancestor chain would still hold the original. Controllers would keep running the
+version loaded at boot, and your edits to <code>MyDecordation</code> would have no effect.</p>
+<p>Classes and modules from the autoload once paths are safe to reference in <code>config/initializers</code>. For example:</p>
 <pre class="code ruby"><code class="ruby"><span class='comment'># config/initializers/custom_serializers.rb
 </span><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_application'><a href="Rails.html#application-class_method" title="Rails.application (method)">application</a></span>.<span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_active_job'>active_job</span>.<span class='id identifier rubyid_custom_serializers'>custom_serializers</span> <span class='op'>&lt;&lt;</span> <span class='const'>MoneySerializer</span></code></pre>
+<p>Initializers run once at boot and never again, so referencing a reloadable
+constant there would cause Rails to raise a <code>NameError</code>. A constant that is
+never reloaded, such as the <code>MoneySerializer</code>, has no such problem, and can be used in initializers freely.</p>
 <p>INFO: Technically, you can autoload classes and modules managed by the <code>once</code> autoloader in any initializer that runs after <code>:bootstrap_hook</code>.</p>
-<p>The autoload once paths are managed by <code>Rails.autoloaders.once</code>.</p>
-<h2 id="config_autoload_lib_once_ignore_">config.autoload_lib_once(ignore:)</h2>
-<p>The method <code>config.autoload_lib_once</code> is similar to <code>config.autoload_lib</code>, except that it adds <code>lib</code> to <code>config.autoload_once_paths</code> instead. It has to be invoked from <code>config/application.rb</code> or <code>config/environments/*.rb</code>, and it is not available for engines.</p>
-<p>By calling <code>config.autoload_lib_once</code>, classes and modules in <code>lib</code> can be autoloaded, even from application initializers, but won't be reloaded.</p>
-<p><code>config.autoload_lib_once</code> is not available before 7.1, but you can still emulate it as long as the application uses Zeitwerk:</p>
+<h3 id="config_autoload_lib_once_ignore_">config.autoload_lib_once(ignore:)</h3>
+<p>The method <code>config.autoload_lib_once</code> is similar to <code>config.autoload_lib</code>, except that it adds <code>lib</code> to <code>config.autoload_once_paths</code> instead. It has to be invoked from <code>config/application.rb</code> or <code>config/environments/*.rb</code>, and it is not available for engines:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># config/application.rb
+</span><span class='kw'>module</span> <span class='const'>MyApp</span>
+  <span class='kw'>class</span> <span class='const'>Application</span> <span class='op'>&lt;</span> <span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span><span class='op'>::</span><span class='const'><a href="Rails/Application.html" title="Rails::Application (class)">Application</a></span>
+    <span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_autoload_lib_once'>autoload_lib_once</span>(<span class='label'>ignore:</span> <span class='qwords'><span class='qwords_beg'>%w(</span><span class='tstring_content'>assets</span><span class='words_sep'> </span><span class='tstring_content'>tasks</span><span class='tstring_end'>)</span></span>)
+  <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<p>NOTE: The <code>ignore</code> option works the same as described for <a href="#autoloading-lib"><code>config.autoload_lib</code></a>.</p>
+<p>By calling <code>config.autoload_lib_once</code>, classes and modules in <code>lib</code> can be
+autoloaded, even from application initializers, but won't be reloaded. With the
+configuration above, <code>lib/money_serializer.rb</code> defines <code>MoneySerializer</code> with no
+<code>require</code> call, and because that constant is never replaced, an initializer can
+reference it directly:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># config/initializers/custom_serializers.rb
+</span><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_application'><a href="Rails.html#application-class_method" title="Rails.application (method)">application</a></span>.<span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_active_job'>active_job</span>.<span class='id identifier rubyid_custom_serializers'>custom_serializers</span> <span class='op'>&lt;&lt;</span> <span class='const'>MoneySerializer</span></code></pre>
+<p>The <code>config.autoload_lib_once</code> configuration is not available before Rails version 7.1, but you can still emulate it as long as the application uses Zeitwerk:</p>
 <pre class="code ruby"><code class="ruby"><span class='comment'># config/application.rb
 </span><span class='kw'>module</span> <span class='const'>MyApp</span>
   <span class='kw'>class</span> <span class='const'>Application</span> <span class='op'>&lt;</span> <span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span><span class='op'>::</span><span class='const'><a href="Rails/Application.html" title="Rails::Application (class)">Application</a></span>
@@ -195,72 +373,50 @@ UsersHelper
     <span class='comment'># ...
 </span>  <span class='kw'>end</span>
 <span class='kw'>end</span></code></pre>
-<h2 id="Reloading">Reloading</h2>
-<p>Rails automatically reloads classes and modules if application files in the autoload paths change.</p>
-<p>More precisely, if the web server is running and application files have been modified, Rails unloads all autoloaded constants managed by the <code>main</code> autoloader just before the next request is processed. That way, application classes or modules used during that request will be autoloaded again, thus picking up their current implementation in the file system.</p>
-<p>Reloading can be enabled or disabled. The setting that controls this behavior is [<code>config.enable_reloading</code>][], which is <code>true</code> by default in <code>development</code> mode, and <code>false</code> by default in <code>production</code> mode. For backwards compatibility, Rails also supports <code>config.cache_classes</code>, which is equivalent to <code>!config.enable_reloading</code>.</p>
-<p>Rails uses an evented file monitor to detect file changes by default.  It can be configured instead to detect file changes by walking the autoload paths. This is controlled by the [<code>config.file_watcher</code>][] setting.</p>
-<p>In a Rails console there is no file watcher active regardless of the value of <code>config.enable_reloading</code>. This is because, normally, it would be confusing to have code reloaded in the middle of a console session. Similar to an individual request, you generally want a console session to be served by a consistent, non-changing set of application classes and modules.</p>
-<p>However, you can force a reload in the console by executing <code>reload!</code>:</p>
-<pre class="code irb"><code class="irb">irb(main):001:0&gt; User.object_id
-=&gt; 70136277390120
-irb(main):002:0&gt; reload!
-Reloading...
-=&gt; true
-irb(main):003:0&gt; User.object_id
-=&gt; 70136284426020
-</code></pre>
-<p>As you can see, the class object stored in the <code>User</code> constant is different after reloading.</p>
-<h3 id="Reloading_and_Stale_Objects">Reloading and Stale Objects</h3>
-<p>It is very important to understand that Ruby does not have a way to truly reload classes and modules in memory, and have that reflected everywhere they are already used. Technically, &quot;unloading&quot; the <code>User</code> class means removing the <code>User</code> constant via <code>Object.send(:remove_const, &quot;User&quot;)</code>.</p>
-<p>For example, check out this Rails console session:</p>
-<pre class="code irb"><code class="irb">irb&gt; joe = User.new
-irb&gt; reload!
-irb&gt; alice = User.new
-irb&gt; joe.class == alice.class
-=&gt; false
-</code></pre>
-<p><code>joe</code> is an instance of the original <code>User</code> class. When there is a reload, the <code>User</code> constant then evaluates to a different, reloaded class. <code>alice</code> is an instance of the newly loaded <code>User</code>, but <code>joe</code> is not — his class is stale. You may define <code>joe</code> again, start an IRB subsession, or just launch a new console instead of calling <code>reload!</code>.</p>
-<p>Another situation in which you may find this gotcha is subclassing reloadable classes in a place that is not reloaded:</p>
-<pre class="code ruby"><code class="ruby"><span class='comment'># lib/vip_user.rb
-</span><span class='kw'>class</span> <span class='const'>VipUser</span> <span class='op'>&lt;</span> <span class='const'>User</span>
-<span class='kw'>end</span></code></pre>
-<p>if <code>User</code> is reloaded, since <code>VipUser</code> is not, the superclass of <code>VipUser</code> is the original stale class object.</p>
-<p>Bottom line: <strong>do not cache reloadable classes or modules</strong>.</p>
 <h2 id="Autoloading_When_the_Application_Boots">Autoloading When the Application Boots</h2>
-<p>While booting, applications can autoload from the autoload once paths, which are managed by the <code>once</code> autoloader. Please check the section <a href="#config-autoload-once-paths"><code>config.autoload_once_paths</code></a> above.</p>
-<p>However, you cannot autoload from the autoload paths, which are managed by the <code>main</code> autoloader. This applies to code in <code>config/initializers</code> as well as application or engines initializers.</p>
-<p>Why? Initializers only run once, when the application boots. They do not run again on reloads. If an initializer used a reloadable class or module, edits to them would not be reflected in that initial code, thus becoming stale. Therefore, referring to reloadable constants during initialization is disallowed.</p>
-<p>Let's see what to do instead.</p>
-<h3 id="Use_Case_1_During_Boot_Load_Reloadable_Code">Use Case 1: During Boot, Load Reloadable Code</h3>
-<h4 id="Autoload_on_Boot_and_on_Each_Reload">Autoload on Boot and on Each Reload</h4>
+<p>While booting, applications can autoload from the autoload once paths, which are managed by the <code>once</code> autoloader. However, during boot you cannot autoload from the paths managed by the <code>main</code> autoloader. This applies to code in <code>config/initializers</code> as well as initializers declared by application or engines alike.</p>
+<p>This is because initializers only run once, when the application boots. They do not run again on reloads. If an initializer used a reloadable class or module, edits to those would not be reflected in that initial code. Therefore, referring to reloadable constants during initialization raises an error (See <a href="#autoloading-without-reloading-autoload-once-paths">Autoloading Without Reloading</a> section for more).</p>
+<p>Let's see some situations in which this comes up and different solutions for it:
+when you need reloadable code to run at boot, when you need code at boot that
+something outside the reload cycle will keep a reference to, and when an engine
+needs to be configured with one of your application classes.</p>
+<h3 id="Loading_Reloadable_Code_During_Boot">Loading Reloadable Code During Boot</h3>
+<h4 id="to_prepare_"><code>to_prepare</code></h4>
 <p>Let's imagine <code>ApiGateway</code> is a reloadable class and you need to configure its endpoint while the application boots:</p>
 <pre class="code ruby"><code class="ruby"><span class='comment'># config/initializers/api_gateway_setup.rb
 </span><span class='const'>ApiGateway</span>.<span class='id identifier rubyid_endpoint'>endpoint</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>https://example.com</span><span class='tstring_end'>&quot;</span></span> <span class='comment'># NameError</span></code></pre>
-<p>Initializers cannot refer to reloadable constants, you need to wrap that in a <code>to_prepare</code> block, which runs on boot, and after each reload:</p>
+<p>Since initializers cannot refer to reloadable constants, the above code will generate a <code>NameError</code>. The solution is to wrap that in a <code>to_prepare</code> block, which runs on boot and after each reload:</p>
 <pre class="code ruby"><code class="ruby"><span class='comment'># config/initializers/api_gateway_setup.rb
 </span><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_application'><a href="Rails.html#application-class_method" title="Rails.application (method)">application</a></span>.<span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_to_prepare'>to_prepare</span> <span class='kw'>do</span>
   <span class='const'>ApiGateway</span>.<span class='id identifier rubyid_endpoint'>endpoint</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>https://example.com</span><span class='tstring_end'>&quot;</span></span> <span class='comment'># CORRECT
 </span><span class='kw'>end</span></code></pre>
 <p>NOTE: For historical reasons, this callback may run twice. The code it executes must be idempotent.</p>
-<h4 id="Autoload_on_Boot_Only">Autoload on Boot Only</h4>
-<p>Reloadable classes and modules can be autoloaded in <code>after_initialize</code> blocks too. These run on boot, but do not run again on reload. In some exceptional cases this may be what you want.</p>
-<p>Preflight checks are a use case for this:</p>
+<h4 id="after_initialize_"><code>after_initialize</code></h4>
+<p>Reloadable classes and modules can be autoloaded in <code>after_initialize</code> blocks
+too. These run on boot but not on reload, which is what you want when the work
+is a one-time check rather than configuration that must be reapplied to each
+reloaded class.</p>
+<p>One use case is verifying at startup that the application's environment is
+usable, and refusing to start if not:</p>
 <pre class="code ruby"><code class="ruby"><span class='comment'># config/initializers/check_admin_presence.rb
 </span><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_application'><a href="Rails.html#application-class_method" title="Rails.application (method)">application</a></span>.<span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_after_initialize'>after_initialize</span> <span class='kw'>do</span>
   <span class='kw'>unless</span> <span class='const'>Role</span>.<span class='id identifier rubyid_where'>where</span>(<span class='label'>name:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>admin</span><span class='tstring_end'>&quot;</span></span>).<span class='id identifier rubyid_exists?'>exists?</span>
     <span class='id identifier rubyid_abort'>abort</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>The admin role is not present, please seed the database.</span><span class='tstring_end'>&quot;</span></span>
   <span class='kw'>end</span>
 <span class='kw'>end</span></code></pre>
-<h3 id="Use_Case_2_During_Boot_Load_Code_that_Remains_Cached">Use Case 2: During Boot, Load Code that Remains Cached</h3>
-<p>Some configurations take a class or module object, and they store it in a place that is not reloaded. It is important that these are not reloadable, because edits would not be reflected in those cached stale objects.</p>
-<p>One example is middleware:</p>
+<h3 id="Loading_Code_That_Is_Externally_Cached">Loading Code That Is Externally Cached</h3>
+<p>Some configuration takes a class or module object and stores it in an external
+place, somewhere the reload cycle never touches (the framework's own state, a
+gem's registry). Reloading only replaces constants in the autoload paths, so
+anything already holding the old object keeps holding it. If the class you
+handed over is reloadable, you have the <a href="#reloading-and-stale-objects">stale
+object</a> problem. One example is middleware:</p>
 <pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_middleware'>middleware</span>.<span class='id identifier rubyid_use'>use</span> <span class='const'>MyApp</span><span class='op'>::</span><span class='const'>Middleware</span><span class='op'>::</span><span class='const'>Foo</span></code></pre>
-<p>When you reload, the middleware stack is not affected, so it would be confusing that <code>MyApp::Middleware::Foo</code> is reloadable. Changes in its implementation would have no effect.</p>
+<p>When you reload, the middleware stack is not affected. It would be confusing for <code>MyApp::Middleware::Foo</code> to be reloadable since changes in its implementation would have no effect.</p>
 <p>Another example is Active Job serializers:</p>
 <pre class="code ruby"><code class="ruby"><span class='comment'># config/initializers/custom_serializers.rb
 </span><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_application'><a href="Rails.html#application-class_method" title="Rails.application (method)">application</a></span>.<span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_active_job'>active_job</span>.<span class='id identifier rubyid_custom_serializers'>custom_serializers</span> <span class='op'>&lt;&lt;</span> <span class='const'>MoneySerializer</span></code></pre>
-<p>Whatever <code>MoneySerializer</code> evaluates to during initialization gets pushed to the custom serializers, and that object stays there on reloads.</p>
+<p>Whatever <code>MoneySerializer</code> evaluates to during initialization gets pushed to the custom serializers, and that object stays unchanged on reloads.</p>
 <p>Yet another example are railties or engines decorating framework classes by including modules. For instance, <a href="https://github.com/hotwired/turbo-rails"><code>turbo-rails</code></a> decorates <code>ActiveRecord::Base</code> this way:</p>
 <pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_initializer'>initializer</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>turbo.broadcastable</span><span class='tstring_end'>&quot;</span></span> <span class='kw'>do</span>
   <span class='const'><a href="ActiveSupport.html" title="ActiveSupport (module)">ActiveSupport</a></span>.<span class='id identifier rubyid_on_load'><a href="ActiveSupport/LazyLoadHooks.html#on_load-instance_method" title="ActiveSupport::LazyLoadHooks#on_load (method)">on_load</a></span>(<span class='symbeg'>:</span><span class='id identifier rubyid_active_record'>active_record</span>) <span class='kw'>do</span>
@@ -268,48 +424,42 @@ irb&gt; joe.class == alice.class
   <span class='kw'>end</span>
 <span class='kw'>end</span></code></pre>
 <p>That adds a module object to the ancestor chain of <code>ActiveRecord::Base</code>. Changes in <code>Turbo::Broadcastable</code> would have no effect if reloaded, the ancestor chain would still have the original one.</p>
-<p>Corollary: Those classes or modules <strong>cannot be reloadable</strong>.</p>
+<p>Due to the stale object problem, classes and modules that something outside of the reload cycle keeps a reference to cannot be reloadable.</p>
 <p>An idiomatic way to organize these files is to put them in the <code>lib</code> directory and load them with <code>require</code> where needed. For example, if the application has custom middleware in <code>lib/middleware</code>, issue a regular <code>require</code> call before configuring it:</p>
 <pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_require'>require</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>middleware/my_middleware</span><span class='tstring_end'>&quot;</span></span>
 <span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_middleware'>middleware</span>.<span class='id identifier rubyid_use'>use</span> <span class='const'>MyMiddleware</span></code></pre>
 <p>Additionally, if <code>lib</code> is in the autoload paths, configure the autoloader to ignore that subdirectory:</p>
 <pre class="code ruby"><code class="ruby"><span class='comment'># config/application.rb
 </span><span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_autoload_lib'>autoload_lib</span>(<span class='label'>ignore:</span> <span class='qwords'><span class='qwords_beg'>%w(</span><span class='tstring_content'>assets</span><span class='words_sep'> </span><span class='tstring_content'>tasks</span><span class='words_sep'> </span><span class='tstring_content'>...</span><span class='words_sep'> </span><span class='tstring_content'>middleware</span><span class='tstring_end'>)</span></span>)</code></pre>
-<p>since you are loading those files yourself.</p>
-<p>As noted above, another option is to have the directory that defines them in the autoload once paths and autoload. Please check the <a href="#config-autoload-once-paths">section about config.autoload_once_paths</a> for details.</p>
-<h3 id="Use_Case_3_Configure_Application_Classes_for_Engines">Use Case 3: Configure Application Classes for Engines</h3>
+<p>As noted above, another option is to have the directory that defines them in the autoload once paths and autoload. Please check the <a href="#autoloading-without-reloading-autoload-once-paths">section about config.autoload_once_paths</a> for details.</p>
+<h3 id="Configuring_Application_Classes_for_Engines">Configuring Application Classes for Engines</h3>
 <p>Let's suppose an engine works with the reloadable application class that models users, and has a configuration point for it:</p>
 <pre class="code ruby"><code class="ruby"><span class='comment'># config/initializers/my_engine.rb
 </span><span class='const'>MyEngine</span>.<span class='id identifier rubyid_configure'>configure</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_config'>config</span><span class='op'>|</span>
   <span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_user_model'>user_model</span> <span class='op'>=</span> <span class='const'>User</span> <span class='comment'># NameError
 </span><span class='kw'>end</span></code></pre>
-<p>In order to play well with reloadable application code, the engine instead needs applications to configure the <em>name</em> of that class:</p>
+<p>The above code generates a <code>NameError</code> assuming <code>User</code> is in autoload paths and hence reloadable.</p>
+<p>In order to play well with reloadable application code, the engine can instead refer to the <em>name</em> of that reloadable class:</p>
 <pre class="code ruby"><code class="ruby"><span class='comment'># config/initializers/my_engine.rb
 </span><span class='const'>MyEngine</span>.<span class='id identifier rubyid_configure'>configure</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_config'>config</span><span class='op'>|</span>
   <span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_user_model'>user_model</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>User</span><span class='tstring_end'>&quot;</span></span> <span class='comment'># OK
 </span><span class='kw'>end</span></code></pre>
-<p>Then, at run time, <code>config.user_model.constantize</code> gives you the current class object.</p>
-<h2 id="Eager_Loading">Eager Loading</h2>
-<p>In production-like environments it is generally better to load all the application code when the application boots. Eager loading puts everything in memory ready to serve requests right away, and it is also <a href="https://en.wikipedia.org/wiki/Copy-on-write">CoW</a>-friendly.</p>
-<p>Eager loading is controlled by the flag [<code>config.eager_load</code>][]. By default, <code>development</code> does not eager load, <code>test</code> eager loads if the environment variable <code>CI</code> is present, and <code>production</code> eager loads.</p>
-<p>For Rake tasks, however, the value assigned to <code>config.eager_load</code> is replaced with [<code>config.rake_eager_load</code>][]. By default, this one is <code>false</code> in <code>development</code> and <code>production</code>, and matches <code>config.eager_load</code> in <code>test</code>.</p>
-<p>The order in which files are eager-loaded is undefined.</p>
-<p>During eager loading, Rails invokes <code>Zeitwerk::Loader.eager_load_all</code>. That ensures all gem dependencies managed by Zeitwerk are eager-loaded too.</p>
-<h2 id="Single_Table_Inheritance">Single Table Inheritance</h2>
-<p>Single Table Inheritance doesn't play well with lazy loading: Active Record has to be aware of STI hierarchies to work correctly, but when lazy loading, classes are precisely loaded only on demand!</p>
-<p>To address this fundamental mismatch we need to preload STIs. There are a few options to accomplish this, with different trade-offs. Let's see them.</p>
+<p>Then, use <code>config.user_model.constantize</code> to get the current class object.</p>
+<h2 id="Loading_Constants_to_Allow_Single_Table_Inheritance">Loading Constants to Allow Single Table Inheritance</h2>
+<p><a href="association_basics.html#single-table-inheritance-sti">Single Table Inheritance</a> (STI) doesn't play well with lazy loading. Active Record has to be aware of STI model hierarchies to work correctly, but when lazy loading, classes are loaded on demand, meaning Active Record cannot infer the inheritance tree as it needs all relevant classes to be loaded.</p>
+<p>To address this fundamental mismatch we need to preload STI models. There are a few options to accomplish this, with different trade-offs. Let's see them.</p>
 <h3 id="Option_1_Enable_Eager_Loading">Option 1: Enable Eager Loading</h3>
-<p>The easiest way to preload STIs is to enable eager loading by setting:</p>
+<p>The easiest way to preload STI models is to enable eager loading in <code>config/environments/development.rb</code> and <code>config/environments/test.rb</code>:</p>
 <pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_eager_load'>eager_load</span> <span class='op'>=</span> <span class='kw'>true</span></code></pre>
-<p>in <code>config/environments/development.rb</code> and <code>config/environments/test.rb</code>.</p>
 <p>This is simple, but may be costly because it eager loads the entire application on boot and on every reload. The trade-off may be worthwhile for small applications, though.</p>
 <h3 id="Option_2_Preload_a_Collapsed_Directory">Option 2: Preload a Collapsed Directory</h3>
-<p>Store the files that define the hierarchy in a dedicated directory, which makes sense also conceptually. The directory is not meant to represent a namespace, its sole purpose is to group the STI:</p>
+<p>You can also store the files that define the hierarchy in a dedicated directory. We eager load these few files on boot and reload even if the STI is not used.</p>
+<p>The directory is not meant to represent a namespace, its sole purpose is to group the STI models:</p>
 <pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_app'>app</span><span class='op'>/</span><span class='id identifier rubyid_models'>models</span><span class='op'>/</span><span class='id identifier rubyid_shapes'>shapes</span><span class='op'>/</span><span class='id identifier rubyid_shape'>shape</span>.<span class='id identifier rubyid_rb'>rb</span>
 <span class='id identifier rubyid_app'>app</span><span class='op'>/</span><span class='id identifier rubyid_models'>models</span><span class='op'>/</span><span class='id identifier rubyid_shapes'>shapes</span><span class='op'>/</span><span class='id identifier rubyid_circle'>circle</span>.<span class='id identifier rubyid_rb'>rb</span>
 <span class='id identifier rubyid_app'>app</span><span class='op'>/</span><span class='id identifier rubyid_models'>models</span><span class='op'>/</span><span class='id identifier rubyid_shapes'>shapes</span><span class='op'>/</span><span class='id identifier rubyid_square'>square</span>.<span class='id identifier rubyid_rb'>rb</span>
 <span class='id identifier rubyid_app'>app</span><span class='op'>/</span><span class='id identifier rubyid_models'>models</span><span class='op'>/</span><span class='id identifier rubyid_shapes'>shapes</span><span class='op'>/</span><span class='id identifier rubyid_triangle'>triangle</span>.<span class='id identifier rubyid_rb'>rb</span></code></pre>
-<p>In this example, we still want <code>app/models/shapes/circle.rb</code> to define <code>Circle</code>, not <code>Shapes::Circle</code>. This may be your personal preference to keep things simple, and also avoids refactors in existing code bases. The <a href="https://github.com/fxn/zeitwerk#collapsing-directories">collapsing</a> feature of Zeitwerk allows us to do that:</p>
+<p>In this example, we still want <code>app/models/shapes/circle.rb</code> to define <code>Circle</code>, not <code>Shapes::Circle</code>. This may be your personal preference to keep things simple, and also avoids having to refactor an existing codebase. The <a href="https://github.com/fxn/zeitwerk#collapsing-directories">collapsing</a> feature of Zeitwerk allows us to do that:</p>
 <pre class="code ruby"><code class="ruby"><span class='comment'># config/initializers/preload_stis.rb
 </span>
 <span class='id identifier rubyid_shapes'>shapes</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_root'><a href="Rails.html#root-class_method" title="Rails.root (method)">root</a></span><span class='embexpr_end'>}</span><span class='tstring_content'>/app/models/shapes</span><span class='tstring_end'>&quot;</span></span>
@@ -320,11 +470,11 @@ irb&gt; joe.class == alice.class
     <span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_autoloaders'><a href="Rails.html#autoloaders-class_method" title="Rails.autoloaders (method)">autoloaders</a></span>.<span class='id identifier rubyid_main'>main</span>.<span class='id identifier rubyid_eager_load_dir'>eager_load_dir</span>(<span class='id identifier rubyid_shapes'>shapes</span>)
   <span class='kw'>end</span>
 <span class='kw'>end</span></code></pre>
-<p>In this option, we eager load these few files on boot and reload even if the STI is not used. However, unless your application has a lot of STIs, this won't have any measurable impact.</p>
+<p>Unless your application has a lot of STI models, this won't have any measurable negative impact of this approach.</p>
 <p>INFO: The method <code>Zeitwerk::Loader#eager_load_dir</code> was added in Zeitwerk 2.6.2. For older versions, you can still list the <code>app/models/shapes</code> directory and invoke <code>require_dependency</code> on its contents.</p>
 <p>WARNING: If models are added, modified, or deleted from the STI, reloading works as expected. However, if a new separate STI hierarchy is added to the application, you'll need to edit the initializer and restart the server.</p>
 <h3 id="Option_3_Preload_a_Regular_Directory">Option 3: Preload a Regular Directory</h3>
-<p>Similar to the previous one, but the directory is meant to be a namespace. That is, <code>app/models/shapes/circle.rb</code> is expected to define <code>Shapes::Circle</code>.</p>
+<p>Similar to the previous option, but the directory is meant to be a namespace. That is, <code>app/models/shapes/circle.rb</code> is expected to define <code>Shapes::Circle</code>.</p>
 <p>For this one, the initializer is the same except no collapsing is configured:</p>
 <pre class="code ruby"><code class="ruby"><span class='comment'># config/initializers/preload_stis.rb
 </span>
@@ -335,7 +485,7 @@ irb&gt; joe.class == alice.class
 <span class='kw'>end</span></code></pre>
 <p>Same trade-offs.</p>
 <h3 id="Option_4_Preload_Types_from_the_Database">Option 4: Preload Types from the Database</h3>
-<p>In this option we do not need to organize the files in any way, but we hit the database:</p>
+<p>In this option we do not need to organize the files in a new directory, we check the database instead:</p>
 <pre class="code ruby"><code class="ruby"><span class='comment'># config/initializers/preload_stis.rb
 </span>
 <span class='kw'>unless</span> <span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_application'><a href="Rails.html#application-class_method" title="Rails.application (method)">application</a></span>.<span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_eager_load'>eager_load</span>
@@ -346,9 +496,14 @@ irb&gt; joe.class == alice.class
 <span class='kw'>end</span></code></pre>
 <p>WARNING: The STI will work correctly even if the table does not have all the types, but methods like <code>subclasses</code> or <code>descendants</code> won't return the missing types.</p>
 <p>WARNING: If models are added, modified, or deleted from the STI, reloading works as expected. However, if a new separate STI hierarchy is added to the application, you'll need to edit the initializer and restart the server.</p>
-<h2 id="Customizing_Inflections">Customizing Inflections</h2>
-<p>By default, Rails uses <code>String#camelize</code> to know which constant a given file or directory name should define. For example, <code>posts_controller.rb</code> should define <code>PostsController</code> because that is what <code>&quot;posts_controller&quot;.camelize</code> returns.</p>
-<p>It could be the case that some particular file or directory name does not get inflected as you want. For instance, <code>html_parser.rb</code> is expected to define <code>HtmlParser</code> by default. What if you prefer the class to be <code>HTMLParser</code>? There are a few ways to customize this.</p>
+<h2 id="Customizing_File_Names_and_Defined_Constants">Customizing File Names and Defined Constants</h2>
+<p>By default, Rails uses <code>String#camelize</code> to infer which constant a given file or
+directory name defines. For example, <code>posts_controller.rb</code> defines
+<code>PostsController</code> because that is what <code>&quot;posts_controller&quot;.camelize</code> returns.</p>
+<p>You can customize this if a particular file or directory name does not get
+inflected as you want. For instance, <code>&quot;html_parser&quot;.camelize</code> returns
+<code>HtmlParser</code>. But what if you prefer the class to be <code>HTMLParser</code>? There are a
+few ways to customize this.</p>
 <p>The easiest way is to define acronyms:</p>
 <pre class="code ruby"><code class="ruby"><span class='const'><a href="ActiveSupport.html" title="ActiveSupport (module)">ActiveSupport</a></span><span class='op'>::</span><span class='const'><a href="ActiveSupport/Inflector.html" title="ActiveSupport::Inflector (module)">Inflector</a></span>.<span class='id identifier rubyid_inflections'><a href="ActiveSupport/Inflector.html#inflections-instance_method" title="ActiveSupport::Inflector#inflections (method)">inflections</a></span>(<span class='symbeg'>:</span><span class='id identifier rubyid_en'>en</span>) <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_inflect'>inflect</span><span class='op'>|</span>
   <span class='id identifier rubyid_inflect'>inflect</span>.<span class='id identifier rubyid_acronym'>acronym</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>HTML</span><span class='tstring_end'>&quot;</span></span>
@@ -361,7 +516,7 @@ irb&gt; joe.class == alice.class
     <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>ssl_error</span><span class='tstring_end'>&quot;</span></span>   <span class='op'>=&gt;</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>SSLError</span><span class='tstring_end'>&quot;</span></span>
   )
 <span class='kw'>end</span></code></pre>
-<p>That technique still depends on <code>String#camelize</code>, though, because that is what the default inflectors use as fallback. If you instead prefer not to depend on Active Support inflections at all and have absolute control over inflections, configure the inflectors to be instances of <code>Zeitwerk::Inflector</code>:</p>
+<p>The above technique still depends on <code>String#camelize</code>, though, because that is what the default inflectors use as fallback. If you prefer not to depend on Active Support inflections at all and have absolute control over inflections, configure the inflectors to be instances of <code>Zeitwerk::Inflector</code>:</p>
 <pre class="code ruby"><code class="ruby"><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_autoloaders'><a href="Rails.html#autoloaders-class_method" title="Rails.autoloaders (method)">autoloaders</a></span>.<span class='id identifier rubyid_each'>each</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_autoloader'>autoloader</span><span class='op'>|</span>
   <span class='id identifier rubyid_autoloader'>autoloader</span>.<span class='id identifier rubyid_inflector'>inflector</span> <span class='op'>=</span> <span class='const'>Zeitwerk</span><span class='op'>::</span><span class='const'>Inflector</span>.<span class='id identifier rubyid_new'>new</span>
   <span class='id identifier rubyid_autoloader'>autoloader</span>.<span class='id identifier rubyid_inflector'>inflector</span>.<span class='id identifier rubyid_inflect'>inflect</span>(
@@ -369,37 +524,67 @@ irb&gt; joe.class == alice.class
     <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>ssl_error</span><span class='tstring_end'>&quot;</span></span>   <span class='op'>=&gt;</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>SSLError</span><span class='tstring_end'>&quot;</span></span>
   )
 <span class='kw'>end</span></code></pre>
-<p>There is no global configuration that can affect said instances; they are deterministic.</p>
+<p>These <code>Zeitwerk::Inflector</code> inflectors do not consult
+<code>ActiveSupport::Inflector.inflections</code>, so no global configuration (from a gem,
+engine, or initializer) can change how your files are mapped to constants. The
+mapping is determined entirely by the overrides you pass here.</p>
 <p>You can even define a custom inflector for full flexibility. Please check the <a href="https://github.com/fxn/zeitwerk#custom-inflector">Zeitwerk documentation</a> for further details.</p>
 <h3 id="Where_Should_Inflection_Customization_Go_">Where Should Inflection Customization Go?</h3>
-<p>If an application does not use the <code>once</code> autoloader, the snippets above can go in <code>config/initializers</code>. For example, <code>config/initializers/inflections.rb</code> for the Active Support use case, or <code>config/initializers/zeitwerk.rb</code> for the other ones.</p>
+<p>If an application does not use the <code>once</code> autoloader, the snippets above can go in <code>config/initializers</code>. For example, <code>config/initializers/inflections.rb</code> for the Active Support use case, or <code>config/initializers/zeitwerk.rb</code> for the Zeitwerk ones.</p>
 <p>Applications using the <code>once</code> autoloader have to move or load this configuration from the body of the application class in <code>config/application.rb</code>, because the <code>once</code> autoloader uses the inflector early in the boot process.</p>
 <h2 id="Custom_Namespaces">Custom Namespaces</h2>
-<p>As we saw above, autoload paths represent the top-level namespace: <code>Object</code>.</p>
-<p>Let's consider <code>app/services</code>, for example. This directory is not generated by default, but if it exists, Rails automatically adds it to the autoload paths.</p>
-<p>By default, the file <code>app/services/users/signup.rb</code> is expected to define <code>Users::Signup</code>, but what if you prefer that entire subtree to be under a <code>Services</code> namespace? Well, with default settings, that can be accomplished by creating a subdirectory: <code>app/services/services</code>.</p>
-<p>However, depending on your taste, that just might not feel right to you. You might prefer that <code>app/services/users/signup.rb</code> simply defines <code>Services::Users::Signup</code>.</p>
-<p>Zeitwerk supports <a href="https://github.com/fxn/zeitwerk#custom-root-namespaces">custom root namespaces</a> to address this use case, and you can customize the <code>main</code> autoloader to accomplish that:</p>
+<p>As we saw above, autoload paths represent the top-level namespace: <code>Object</code>. An
+autoload path marks the boundary of what the loader manages, and only the
+directories <em>inside</em> it act as namespaces.</p>
+<p>Let's consider <code>app/services</code>, for example. This directory is not generated by
+default, but if it exists, Rails automatically adds it to the autoload paths.</p>
+<p>By default, the file <code>app/services/users/signup.rb</code> defines <code>Users::Signup</code>
+since <code>app/services</code> is the autoload path. But what if you prefer that entire
+subtree to be under a <code>Services</code> namespace so the above file defines
+<code>Servicess::Users::Signup</code>?</p>
+<p>One workaround to accomplish this can be to create a subdirectory:
+<code>app/services/services</code>. Since <code>app/services</code> is the autoload path, the nested
+<code>services</code> directory is the first level Zeitwerk sees, and it becomes the
+<code>Services</code> module, turning <code>app/services/services/users/signup.rb</code> into
+<code>Servicess::Users::Signup</code> as desired.</p>
+<p>The placeholder <code>services</code> directory approach works, but perhaps you prefer
+<code>app/services</code> to represent the <code>Services</code> namespace. Another option is a
+Zietwerk feature that allows <code>app/services/users/signup.rb</code> to define
+<code>Services::Users::Signup</code> directly.</p>
+<p>Zeitwerk supports <a href="https://github.com/fxn/zeitwerk#custom-root-namespaces">custom root
+namespaces</a> to address
+this use case. You can add a configuration for the <code>main</code> autoloader as shown
+below. Instead of representing <code>Object</code>, the autoload path is configured to
+represent a class or module of your choosing, so the file layout stays the same
+while everything under that autoload path is namespaced:</p>
 <pre class="code ruby"><code class="ruby"><span class='comment'># config/initializers/autoloading.rb
 </span>
-<span class='comment'># The namespace has to exist.
-</span><span class='comment'>#
-</span><span class='comment'># In this example we define the module on the spot. Could also be created
-</span><span class='comment'># elsewhere and its definition loaded here with an ordinary `require`. In
-</span><span class='comment'># any case, `push_dir` expects a class or module object.
-</span><span class='kw'>module</span> <span class='const'>Services</span><span class='semicolon'>;</span> <span class='kw'>end</span>
+<span class='kw'>module</span> <span class='const'>Services</span><span class='semicolon'>;</span> <span class='kw'>end</span>
 
 <span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_autoloaders'><a href="Rails.html#autoloaders-class_method" title="Rails.autoloaders (method)">autoloaders</a></span>.<span class='id identifier rubyid_main'>main</span>.<span class='id identifier rubyid_push_dir'>push_dir</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_root'><a href="Rails.html#root-class_method" title="Rails.root (method)">root</a></span><span class='embexpr_end'>}</span><span class='tstring_content'>/app/services</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>namespace:</span> <span class='const'>Services</span>)</code></pre>
-<p>Rails &lt; 7.1 did not support this feature, but you can still add this additional code in the same file and get it working:</p>
+<p>The namespace has to exist. In the above example, we define the module on the spot. It could also be created elsewhere and its definition loaded with an ordinary <code>require</code>. In any case, <code>push_dir</code> expects a class or module object.</p>
+<p>NOTE: Since the <code>Services</code> directory is defined by you rather than by the
+autoloader, it is not reloadable. Keep it empty, or put only code you do not
+expect to edit in development in its body.</p>
+<p>Rails &lt; 7.1 did not support this feature, but you can still add this additional
+code in the same file and get it working. The two extra lines undo what Rails
+did automatically for <code>app/services</code> — it was added to the autoload paths as a
+root namespace directory, and that registration has to be removed before
+<code>push_dir</code> takes over, while still keeping the directory watched for changes so
+reloading works:</p>
 <pre class="code ruby"><code class="ruby"><span class='comment'># Additional code for applications running on Rails &lt; 7.1.
 </span><span class='id identifier rubyid_app_services_dir'>app_services_dir</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_root'><a href="Rails.html#root-class_method" title="Rails.root (method)">root</a></span><span class='embexpr_end'>}</span><span class='tstring_content'>/app/services</span><span class='tstring_end'>&quot;</span></span> <span class='comment'># has to be a string
 </span><span class='const'><a href="ActiveSupport.html" title="ActiveSupport (module)">ActiveSupport</a></span><span class='op'>::</span><span class='const'><a href="ActiveSupport/Dependencies.html" title="ActiveSupport::Dependencies (module)">Dependencies</a></span>.<span class='id identifier rubyid_autoload_paths'><a href="ActiveSupport/Dependencies.html#autoload_paths-instance_method" title="ActiveSupport::Dependencies#autoload_paths (method)">autoload_paths</a></span>.<span class='id identifier rubyid_delete'>delete</span>(<span class='id identifier rubyid_app_services_dir'>app_services_dir</span>)
 <span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_application'><a href="Rails.html#application-class_method" title="Rails.application (method)">application</a></span>.<span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_watchable_dirs'>watchable_dirs</span>[<span class='id identifier rubyid_app_services_dir'>app_services_dir</span>] <span class='op'>=</span> [<span class='symbeg'>:</span><span class='id identifier rubyid_rb'>rb</span>]</code></pre>
 <p>Custom namespaces are also supported for the <code>once</code> autoloader. However, since that one is set up earlier in the boot process, the configuration cannot be done in an application initializer. Instead, please put it in <code>config/application.rb</code>, for example.</p>
-<h2 id="Autoloading_and_Engines">Autoloading and Engines</h2>
-<p>Engines run in the context of a parent application, and their code is autoloaded, reloaded, and eager loaded by the parent application. If the application runs in <code>zeitwerk</code> mode, the engine code is loaded by <code>zeitwerk</code> mode. If the application runs in <code>classic</code> mode, the engine code is loaded by <code>classic</code> mode.</p>
+<h2 id="Autoloading_In_Engines">Autoloading In Engines</h2>
+<p><a href="https://guides.rubyonrails.org/engines.html">Engines</a> run in the context of a parent application, and their code is autoloaded, reloaded, and eager loaded by the parent application. If the application runs in <code>zeitwerk</code> mode, the engine code is loaded by <code>zeitwerk</code> mode. If the application runs in <code>classic</code> mode, the engine code is loaded by <code>classic</code> mode.</p>
+<p>TIP: If your engine supports Rails 6 as well as current Rails, you can detect
+the parent application's autoloading mode with
+<code>Rails.autoloaders.zeitwerk_enabled?</code>. The predicate still exists in Rails 7 and
+later, where it simply returns <code>true</code>.</p>
 <p>When Rails boots, engine directories are added to the autoload paths, and from the point of view of the autoloader, there's no difference. Autoloaders' main inputs are the autoload paths, and whether they belong to the application source tree or to some engine source tree is irrelevant.</p>
-<p>For example, this application uses <a href="https://github.com/heartcombo/devise">Devise</a>:</p>
+<p>For example, this application uses the <a href="https://github.com/heartcombo/devise">Devise</a> gem:</p>
 <pre class="code bash"><code class="bash">$ bin/rails runner &#39;pp ActiveSupport::Dependencies.autoload_paths&#39;
 [&quot;.../app/controllers&quot;,
  &quot;.../app/controllers/concerns&quot;,
@@ -410,8 +595,7 @@ irb&gt; joe.class == alice.class
  &quot;.../gems/devise-4.8.0/app/helpers&quot;,
  &quot;.../gems/devise-4.8.0/app/mailers&quot;]
 </code></pre>
-<p>If the engine controls the autoloading mode of its parent application, the engine can be written as usual.</p>
-<p>However, if an engine supports Rails 6 or Rails 6.1 and does not control its parent applications, it has to be ready to run under either <code>classic</code> or <code>zeitwerk</code> mode. Things to take into account:</p>
+<p>If the engine controls the autoloading mode of its parent application, the engine can be written as usual. However, if an engine supports Rails 6 or Rails 6.1 and does not control its parent applications, it has to be ready to run under either <code>classic</code> or <code>zeitwerk</code> mode. Things to take into account:</p>
 <ol>
 <li>
 <p>If <code>classic</code> mode would need a <code>require_dependency</code> call to ensure some constant is loaded at some point, write it. While <code>zeitwerk</code> would not need it, it won't hurt, it will work in <code>zeitwerk</code> mode too.</p>
@@ -423,8 +607,8 @@ irb&gt; joe.class == alice.class
 <p>In <code>classic</code> mode, the file <code>app/model/concerns/foo.rb</code> is allowed to define both <code>Foo</code> and <code>Concerns::Foo</code>. In <code>zeitwerk</code> mode, there's only one option: it has to define <code>Foo</code>. In order to be compatible, define <code>Foo</code>.</p>
 </li>
 </ol>
-<h2 id="Testing">Testing</h2>
-<h3 id="Manual_Testing">Manual Testing</h3>
+<h2 id="Testing_and_Troubleshooting">Testing and Troubleshooting</h2>
+<h3 id="Using_zeitwerk_check_">Using <code>zeitwerk:check</code></h3>
 <p>The task <code>zeitwerk:check</code> checks if the project tree follows the expected naming conventions and it is handy for manual checks. For example, if you're migrating from <code>classic</code> to <code>zeitwerk</code> mode, or if you're fixing something:</p>
 <pre class="code bash"><code class="bash">$ bin/rails zeitwerk:check
 Hold on, I am eager loading the application.
@@ -434,23 +618,41 @@ All is good!
 <h3 id="Automated_Testing">Automated Testing</h3>
 <p>It is a good practice to verify in the test suite that the project eager loads correctly.</p>
 <p>That covers Zeitwerk naming compliance and other possible error conditions. Please check the <a href="testing.html#testing-eager-loading">section about testing eager loading</a> in the <a href="testing.html"><em>Testing Rails Applications</em></a> guide.</p>
-<h2 id="Troubleshooting">Troubleshooting</h2>
-<p>The best way to follow what the loaders are doing is to inspect their activity.</p>
-<p>The easiest way to do that is to include</p>
-<pre class="code ruby"><code class="ruby"><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_autoloaders'><a href="Rails.html#autoloaders-class_method" title="Rails.autoloaders (method)">autoloaders</a></span>.<span class='id identifier rubyid_log!'>log!</span></code></pre>
-<p>in <code>config/application.rb</code> after loading the framework defaults. That will print traces to standard output.</p>
-<p>If you prefer logging to a file, configure this instead:</p>
+<h3 id="Inspecting_Autoloading_Logs">Inspecting Autoloading Logs</h3>
+<p>The best way to follow what the loaders are doing is to inspect their activity
+after loading the framework defaults:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># config/application.rb
+</span><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_autoloaders'><a href="Rails.html#autoloaders-class_method" title="Rails.autoloaders (method)">autoloaders</a></span>.<span class='id identifier rubyid_log!'>log!</span></code></pre>
+<p>That will print traces to standard output. You can also log to a file instead:</p>
 <pre class="code ruby"><code class="ruby"><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_autoloaders'><a href="Rails.html#autoloaders-class_method" title="Rails.autoloaders (method)">autoloaders</a></span>.<span class='id identifier rubyid_logger'>logger</span> <span class='op'>=</span> <span class='const'>Logger</span>.<span class='id identifier rubyid_new'>new</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_root'><a href="Rails.html#root-class_method" title="Rails.root (method)">root</a></span><span class='embexpr_end'>}</span><span class='tstring_content'>/log/autoloading.log</span><span class='tstring_end'>&quot;</span></span>)</code></pre>
-<p>The Rails logger is not yet available when <code>config/application.rb</code> executes. If you prefer to use the Rails logger, configure this setting in an initializer instead:</p>
+<p>The Rails logger is not yet available when <code>config/application.rb</code> executes. If you prefer to use the Rails logger, configure this setting in an initializer:</p>
 <pre class="code ruby"><code class="ruby"><span class='comment'># config/initializers/log_autoloaders.rb
 </span><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_autoloaders'><a href="Rails.html#autoloaders-class_method" title="Rails.autoloaders (method)">autoloaders</a></span>.<span class='id identifier rubyid_logger'>logger</span> <span class='op'>=</span> <span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_logger'><a href="Rails.html#logger-class_method" title="Rails.logger (method)">logger</a></span></code></pre>
-<h2 id="Rails_autoloaders">Rails.autoloaders</h2>
-<p>The Zeitwerk instances managing your application are available at</p>
+<h2 id="How_Zeitwerk_Interfaces_with_Rails_Rails_autoloaders_">How Zeitwerk Interfaces with Rails (<code>Rails.autoloaders</code>)</h2>
+<p>Zeitwerk is an independent library with its own public API. Rails does not wrap
+that API in Rails specific configuration settings. Instead, it exposes the two
+loader objects it sets up and lets you call Zeitwerk's methods on them directly:</p>
 <pre class="code ruby"><code class="ruby"><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_autoloaders'><a href="Rails.html#autoloaders-class_method" title="Rails.autoloaders (method)">autoloaders</a></span>.<span class='id identifier rubyid_main'>main</span>
 <span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_autoloaders'><a href="Rails.html#autoloaders-class_method" title="Rails.autoloaders (method)">autoloaders</a></span>.<span class='id identifier rubyid_once'>once</span></code></pre>
-<p>The predicate</p>
-<pre class="code ruby"><code class="ruby"><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_autoloaders'><a href="Rails.html#autoloaders-class_method" title="Rails.autoloaders (method)">autoloaders</a></span>.<span class='id identifier rubyid_zeitwerk_enabled?'>zeitwerk_enabled?</span></code></pre>
-<p>is still available in Rails 7 applications, and returns <code>true</code>.</p>
+<p>These accessors are the interface between Rails and Zeitwerk. Anything Rails
+configures for you — the autoload paths, the autoload once paths, reloading,
+eager loading — has a Rails setting. Anything beyond that is Zeitwerk's
+API, reached through these objects, as we've seen with these examples:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># Treat a directory as organizational rather than as a namespace.
+</span><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_autoloaders'><a href="Rails.html#autoloaders-class_method" title="Rails.autoloaders (method)">autoloaders</a></span>.<span class='id identifier rubyid_main'>main</span>.<span class='id identifier rubyid_collapse'>collapse</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_root'><a href="Rails.html#root-class_method" title="Rails.root (method)">root</a></span><span class='embexpr_end'>}</span><span class='tstring_content'>/app/models/shapes</span><span class='tstring_end'>&quot;</span></span>)
+
+<span class='comment'># Map an autoload path to a namespace other than Object.
+</span><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_autoloaders'><a href="Rails.html#autoloaders-class_method" title="Rails.autoloaders (method)">autoloaders</a></span>.<span class='id identifier rubyid_main'>main</span>.<span class='id identifier rubyid_push_dir'>push_dir</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_root'><a href="Rails.html#root-class_method" title="Rails.root (method)">root</a></span><span class='embexpr_end'>}</span><span class='tstring_content'>/app/services</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>namespace:</span> <span class='const'>Services</span>)
+
+<span class='comment'># Override how file names are converted to constant names.
+</span><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_autoloaders'><a href="Rails.html#autoloaders-class_method" title="Rails.autoloaders (method)">autoloaders</a></span>.<span class='id identifier rubyid_each'>each</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_autoloader'>autoloader</span><span class='op'>|</span>
+  <span class='id identifier rubyid_autoloader'>autoloader</span>.<span class='id identifier rubyid_inflector'>inflector</span>.<span class='id identifier rubyid_inflect'>inflect</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>html_parser</span><span class='tstring_end'>&quot;</span></span> <span class='op'>=&gt;</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>HTMLParser</span><span class='tstring_end'>&quot;</span></span>)
+<span class='kw'>end</span></code></pre>
+<p>NOTE: <code>Rails.autoloaders</code> also responds to <code>each</code>, which is useful when a
+customization should apply to both loaders, as in the inflector example above.</p>
+<p>For anything not documented in this guide, consult the <a href="https://github.com/fxn/zeitwerk">Zeitwerk
+documentation</a> and call the method on the
+loader you want it applied to.</p>
 <div id='footer'></div>
 </div> <!-- content  -->
 </div> <!-- y_main   -->
