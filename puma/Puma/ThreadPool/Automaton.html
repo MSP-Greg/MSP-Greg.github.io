@@ -124,9 +124,9 @@
 <div class='tags'>
   
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/thread_pool.rb#L474-L480'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/thread_pool.rb#L474-L482'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='474' data-end='480'></pre>
+  <pre class='lines_num' data-start='474' data-end='482'></pre>
   <div class='lines_code'>
 <pre><span class='info file'># File 'lib/puma/thread_pool.rb', line 474</span></pre>
 <pre class='code ruby'>
@@ -136,6 +136,8 @@
   <span class='ivar'>@timeout</span> <span class='op'>=</span> <span class='id identifier rubyid_timeout'>timeout</span>
   <span class='ivar'>@thread_name</span> <span class='op'>=</span> <span class='id identifier rubyid_thread_name'>thread_name</span>
   <span class='ivar'>@message</span> <span class='op'>=</span> <span class='id identifier rubyid_message'>message</span>
+  <span class='ivar'>@mutex</span> <span class='op'>=</span> <span class='const'>Mutex</span>.<span class='id identifier rubyid_new'>new</span>
+  <span class='ivar'>@condition</span> <span class='op'>=</span> <span class='const'>ConditionVariable</span>.<span class='id identifier rubyid_new'>new</span>
   <span class='ivar'>@running</span> <span class='op'>=</span> <span class='kw'>false</span>
 <span class='kw'>end</span>
 </pre>
@@ -148,21 +150,21 @@
   <h3 class='signature  first'>
     #<strong>start!</strong>  
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/thread_pool.rb#L482-L492'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/thread_pool.rb#L484-L494'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='482' data-end='492'></pre>
+  <pre class='lines_num' data-start='484' data-end='494'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'lib/puma/thread_pool.rb', line 482</span></pre>
+<pre><span class='info file'># File 'lib/puma/thread_pool.rb', line 484</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_start!'>start!</span>
   <span class='ivar'>@running</span> <span class='op'>=</span> <span class='kw'>true</span>
 
-  <span class='ivar'>@thread</span> <span class='op'>=</span> <span class='const'>Thread</span>.<span class='id identifier rubyid_new'><a href="#new-class_method" title="Puma::ThreadPool::Automaton.new (method)">new</a></span> <span class='kw'>do</span>
+  <span class='const'>Thread</span>.<span class='id identifier rubyid_new'><a href="#new-class_method" title="Puma::ThreadPool::Automaton.new (method)">new</a></span> <span class='kw'>do</span>
     <span class='const'><a href="../../Puma.html" title="Puma (module)">Puma</a></span>.<span class='id identifier rubyid_set_thread_name'><a href="../../Puma.html#set_thread_name-class_method" title="Puma.set_thread_name (method)">set_thread_name</a></span> <span class='ivar'>@thread_name</span>
-    <span class='kw'>while</span> <span class='ivar'>@running</span>
+    <span class='kw'>while</span> <span class='ivar'>@mutex</span>.<span class='id identifier rubyid_synchronize'>synchronize</span> { <span class='ivar'>@running</span> }
       <span class='ivar'>@pool</span>.<span class='id identifier rubyid_public_send'>public_send</span>(<span class='ivar'>@message</span>)
-      <span class='id identifier rubyid_sleep'>sleep</span> <span class='ivar'>@timeout</span>
+      <span class='ivar'>@mutex</span>.<span class='id identifier rubyid_synchronize'>synchronize</span> { <span class='ivar'>@condition</span>.<span class='id identifier rubyid_wait'>wait</span>(<span class='ivar'>@mutex</span><span class='comma'>,</span> <span class='ivar'>@timeout</span>) <span class='kw'>if</span> <span class='ivar'>@running</span> }
     <span class='kw'>end</span>
   <span class='kw'>end</span>
 <span class='kw'>end</span>
@@ -175,16 +177,18 @@
   <h3 class='signature '>
     #<strong>stop</strong>  
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/thread_pool.rb#L494-L497'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/thread_pool.rb#L496-L501'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='494' data-end='497'></pre>
+  <pre class='lines_num' data-start='496' data-end='501'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'lib/puma/thread_pool.rb', line 494</span></pre>
+<pre><span class='info file'># File 'lib/puma/thread_pool.rb', line 496</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_stop'>stop</span>
-  <span class='ivar'>@running</span> <span class='op'>=</span> <span class='kw'>false</span>
-  <span class='ivar'>@thread</span>.<span class='id identifier rubyid_wakeup'>wakeup</span>
+  <span class='ivar'>@mutex</span>.<span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
+    <span class='ivar'>@running</span> <span class='op'>=</span> <span class='kw'>false</span>
+    <span class='ivar'>@condition</span>.<span class='id identifier rubyid_signal'>signal</span>
+  <span class='kw'>end</span>
 <span class='kw'>end</span>
 </pre>
   </div>
