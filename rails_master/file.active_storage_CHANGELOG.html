@@ -63,12 +63,56 @@
 <div id='content' class='file'>
 <ul>
 <li>
+<p>Fix subclasses missing <code>has_one_attached</code> and <code>has_many_attached</code> attachments added to their parent class later.</p>
+<p>A subclass that had already declared an attachment of its own did not see
+attachments declared on its parent afterwards, so attaching a file to them
+on the subclass raised <code>NoMethodError</code> and their options were ignored.</p>
+<p><em>Carlos Daniel Pohlod</em></p>
+</li>
+<li>
+<p>Save the blob before writing its file in <code>ActiveStorage::Blob.compose</code>.</p>
+<p><code>compose</code> wrote the composed file to the service and then saved the blob.
+If the save failed, the file stayed in the service with no blob referring
+to it, and a custom <code>key</code> already used by another blob replaced that
+blob's file. The blob is now saved first, as in <code>create_and_upload!</code>, and
+nothing is written if the save fails. If the write fails, the saved blob
+remains, as it does when an upload fails.</p>
+<p><em>Gannon McGibbon</em></p>
+</li>
+<li>
 <p>Prevent caches from storing errors from Active Storage proxy downloads.</p>
 <p>A cache could store a 404 before an upload completed and continue to serve
 it after the file became available. Active Storage now sends
 <code>Cache-Control: no-store</code> if the download fails before Rails commits the
 response.</p>
 <p><em>Joseph Izaguirre</em></p>
+</li>
+<li>
+<p>Allow variants of blobs the image processor cannot transform.</p>
+<p>Transformers registered in <code>config.active_storage.transformers</code> are asked whether they accept a
+blob, the way previewers already are. A blob accepted by one is variable, so <code>variant</code> and
+<code>representation</code> work for media types that are not images. Such a variant defaults to the blob's
+own format rather than to PNG.</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># lib/audio_transformer.rb
+</span><span class='kw'>class</span> <span class='const'>AudioTransformer</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveStorage.html" title="ActiveStorage (module)">ActiveStorage</a></span><span class='op'>::</span><span class='const'><a href="ActiveStorage/Transformers.html" title="ActiveStorage::Transformers (module)">Transformers</a></span><span class='op'>::</span><span class='const'><a href="ActiveStorage/Transformers/Transformer.html" title="ActiveStorage::Transformers::Transformer (class)">Transformer</a></span>
+  <span class='kw'>def</span> <span class='kw'>self</span>.<span class='id identifier rubyid_accept?'>accept?</span>(<span class='id identifier rubyid_blob'>blob</span>)
+    <span class='id identifier rubyid_blob'>blob</span>.<span class='id identifier rubyid_content_type'>content_type</span>.<span class='id identifier rubyid_start_with?'>start_with?</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>audio/</span><span class='tstring_end'>&quot;</span></span>)
+  <span class='kw'>end</span>
+
+  <span class='id identifier rubyid_private'>private</span>
+    <span class='kw'>def</span> <span class='id identifier rubyid_process'>process</span>(<span class='id identifier rubyid_file'>file</span><span class='comma'>,</span> <span class='label'>format:</span>)
+      <span class='comment'># ...
+</span>    <span class='kw'>end</span>
+<span class='kw'>end</span>
+
+<span class='comment'># config/application.rb
+</span><span class='id identifier rubyid_require_relative'>require_relative</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>../lib/audio_transformer</span><span class='tstring_end'>&quot;</span></span> <span class='comment'># to resolve AudioTransformer
+</span><span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_active_storage'>active_storage</span>.<span class='id identifier rubyid_transformers'>transformers</span> <span class='op'>=</span> [ <span class='const'>AudioTransformer</span> ]</code></pre>
+<p>Images remain governed by <code>ActiveStorage.variable_content_types</code> and the transformer configured
+by <code>config.active_storage.variant_processor</code>.</p>
+<p><code>ActiveStorage::Variation#transform</code> now takes an optional <code>transformer:</code> keyword argument,
+which defaults to <code>ActiveStorage.variant_transformer</code>.</p>
+<p><em>Julian Rubisch</em></p>
 </li>
 <li>
 <p>Add <code>ActiveStorage::Blob#pdf?</code></p>

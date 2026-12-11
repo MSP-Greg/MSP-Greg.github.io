@@ -89,7 +89,7 @@
     </tr>
     <tr class='single'>
       <td id='t2_defined_in' class='box_2'>Defined in:</td>
-      <td class='box_rel'><a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L11'>activesupport/lib/active_support/testing/parallelization/server.rb</a>      </td>
+      <td class='box_rel'><a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L12'>activesupport/lib/active_support/testing/parallelization/server.rb</a>      </td>
     </tr>
   </tbody>
 </table>
@@ -138,13 +138,37 @@
   </li>
   <li>
     <span class='summary_signature '>
+      <a href="#reap_worker-instance_method" title="#reap_worker (instance method)">#<strong>reap_worker</strong>(pid, flags = 0)  </a>
+    </span>
+    <div class='summary_desc'>
+      <div class='inline'><p>Waits for the worker process <code>pid</code> (without blocking when <code>flags</code> is <code>Process::WNOHANG</code>) and returns whether it has exited.</p></div>
+    </div>
+  </li>
+  <li>
+    <span class='summary_signature '>
       <a href="#record-instance_method" title="#record (instance method)">#<strong>record</strong>(reporter, result)  </a>
     </span>
   </li>
   <li>
     <span class='summary_signature '>
+      <a href="#record_worker_errors-instance_method" title="#record_worker_errors (instance method)">#<strong>record_worker_errors</strong>  </a>
+    </span>
+    <div class='summary_desc'>
+      <div class='inline'><p>Records each worker cleanup failure as a failed result, so the run is reported as failed.</p></div>
+    </div>
+  </li>
+  <li>
+    <span class='summary_signature '>
       <a href="#remove_dead_workers-instance_method" title="#remove_dead_workers (instance method)">#<strong>remove_dead_workers</strong>(dead_pids)  </a>
     </span>
+  </li>
+  <li>
+    <span class='summary_signature '>
+      <a href="#report_worker_error-instance_method" title="#report_worker_error (instance method)">#<strong>report_worker_error</strong>(worker_number, error)  </a>
+    </span>
+    <div class='summary_desc'>
+      <div class='inline'><p>Records an error raised by a worker's parallelize_teardown hooks.</p></div>
+    </div>
   </li>
   <li>
     <span class='summary_signature '>
@@ -160,6 +184,14 @@
     <span class='summary_signature '>
       <a href="#stop_worker-instance_method" title="#stop_worker (instance method)">#<strong>stop_worker</strong>(worker_id)  </a>
     </span>
+  </li>
+  <li>
+    <span class='summary_signature '>
+      <a href="#worker_exit_status-instance_method" title="#worker_exit_status (instance method)">#<strong>worker_exit_status</strong>(pid)  </a>
+    </span>
+    <div class='summary_desc'>
+      <div class='inline'><p>The <a href="../../../Process/Status.html" title="Process::Status (class)"><code>::Process::Status</code></a> of a worker reaped by <a href="#reap_worker-instance_method" title="ActiveSupport::Testing::Parallelization::Server#reap_worker (method)">#reap_worker</a>, or nil.</p></div>
+    </div>
   </li>
   <li>
     <span class='summary_signature priv'>
@@ -189,18 +221,21 @@
 <div class='tags'>
   
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L13-L18'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L14-L22'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='13' data-end='18'></pre>
+  <pre class='lines_num' data-start='14' data-end='22'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 13</span></pre>
+<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 14</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span>(<span class='label'>distributor:</span>)
   <span class='ivar'>@distributor</span> <span class='op'>=</span> <span class='id identifier rubyid_distributor'>distributor</span>
-  <span class='ivar'>@active_workers</span> <span class='op'>=</span> <span class='const'>Concurrent</span><span class='op'>::</span><span class='const'>Map</span>.<span class='id identifier rubyid_new'>new</span>
   <span class='ivar'>@worker_pids</span> <span class='op'>=</span> <span class='const'>Concurrent</span><span class='op'>::</span><span class='const'>Map</span>.<span class='id identifier rubyid_new'>new</span>
+  <span class='ivar'>@worker_exit_statuses</span> <span class='op'>=</span> <span class='const'>Concurrent</span><span class='op'>::</span><span class='const'>Map</span>.<span class='id identifier rubyid_new'>new</span>
   <span class='ivar'>@in_flight</span> <span class='op'>=</span> <span class='const'>Concurrent</span><span class='op'>::</span><span class='const'>Map</span>.<span class='id identifier rubyid_new'>new</span>
+  <span class='ivar'>@worker_errors</span> <span class='op'>=</span> <span class='const'>Concurrent</span><span class='op'>::</span><span class='const'><a href="../../../Array.html" title="Array (class)">Array</a></span>.<span class='id identifier rubyid_new'>new</span>
+  <span class='ivar'>@reporter</span> <span class='op'>=</span> <span class='kw'>nil</span>
+  <span class='ivar'>@worker_died</span> <span class='op'>=</span> <span class='kw'>false</span>
 <span class='kw'>end</span>
 </pre>
   </div>
@@ -212,15 +247,15 @@
   <h3 class='signature ro first'>
     #<strong>active_workers?</strong>  &#x21d2; <code>Boolean</code>  <span class="extras">(<span class='readonly'>readonly</span>)</span>
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L63-L65'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L135-L137'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='63' data-end='65'></pre>
+  <pre class='lines_num' data-start='135' data-end='137'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 63</span></pre>
+<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 135</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_active_workers?'>active_workers?</span>
-  <span class='ivar'>@active_workers</span>.<span class='id identifier rubyid_size'><a href="../Parallelization.html#size-instance_method" title="ActiveSupport::Testing::Parallelization#size (method)">size</a></span> <span class='op'>&gt;</span> <span class='int'>0</span>
+  <span class='ivar'>@worker_pids</span>.<span class='id identifier rubyid_size'><a href="../Parallelization.html#size-instance_method" title="ActiveSupport::Testing::Parallelization#size (method)">size</a></span> <span class='op'>&gt;</span> <span class='int'>0</span>
 <span class='kw'>end</span>
 </pre>
   </div>
@@ -232,11 +267,11 @@
   <h3 class='signature  first'>
     #<strong>&lt;&lt;</strong>(o)  
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L31-L34'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L37-L40'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='31' data-end='34'></pre>
+  <pre class='lines_num' data-start='37' data-end='40'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 31</span></pre>
+<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 37</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='op'>&lt;&lt;</span>(<span class='id identifier rubyid_o'>o</span>)
@@ -252,11 +287,11 @@
   <h3 class='signature '>
     #<strong>interrupt</strong>  
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L67-L69'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L139-L141'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='67' data-end='69'></pre>
+  <pre class='lines_num' data-start='139' data-end='141'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 67</span></pre>
+<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 139</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_interrupt'>interrupt</span>
@@ -271,11 +306,11 @@
   <h3 class='signature '>
     #<strong>pop</strong>(worker_id)  
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L36-L42'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L42-L48'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='36' data-end='42'></pre>
+  <pre class='lines_num' data-start='42' data-end='48'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 36</span></pre>
+<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 42</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_pop'>pop</span>(<span class='id identifier rubyid_worker_id'>worker_id</span>)
@@ -294,21 +329,55 @@
   <h3 class='signature priv'>
     #<strong>reap_dead_workers</strong>   <span class="extras">(<span class='priv'>private</span>)</span>
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L106-L114'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L183-L189'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='106' data-end='114'></pre>
+  <pre class='lines_num' data-start='183' data-end='189'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 106</span></pre>
+<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 183</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_reap_dead_workers'>reap_dead_workers</span>
   <span class='id identifier rubyid_dead_pids'>dead_pids</span> <span class='op'>=</span> <span class='ivar'>@worker_pids</span>.<span class='id identifier rubyid_values'>values</span>.<span class='id identifier rubyid_select'>select</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_pid'>pid</span><span class='op'>|</span>
-    <span class='const'>Process</span>.<span class='id identifier rubyid_waitpid'>waitpid</span>(<span class='id identifier rubyid_pid'>pid</span><span class='comma'>,</span> <span class='const'>Process</span><span class='op'>::</span><span class='const'>WNOHANG</span>)
-  <span class='kw'>rescue</span> <span class='const'>Errno</span><span class='op'>::</span><span class='const'>ECHILD</span>
-    <span class='kw'>true</span>
+    <span class='id identifier rubyid_reap_worker'><a href="#reap_worker-instance_method" title="ActiveSupport::Testing::Parallelization::Server#reap_worker (method)">reap_worker</a></span>(<span class='id identifier rubyid_pid'>pid</span><span class='comma'>,</span> <span class='const'>Process</span><span class='op'>::</span><span class='const'>WNOHANG</span>)
   <span class='kw'>end</span>
 
   <span class='id identifier rubyid_remove_dead_workers'><a href="#remove_dead_workers-instance_method" title="ActiveSupport::Testing::Parallelization::Server#remove_dead_workers (method)">remove_dead_workers</a></span>(<span class='id identifier rubyid_dead_pids'>dead_pids</span>)
+<span class='kw'>end</span>
+</pre>
+  </div>
+</div>
+</section>
+
+<section class='method_details' id="reap_worker-instance_method">
+  <h3 class='signature '>
+    #<strong>reap_worker</strong>(pid, flags = 0)  
+  </h3>
+<div class='docstring'>
+  <div class='discussion'>
+    <p>Waits for the worker process <code>pid</code> (without blocking when <code>flags</code> is
+<code>Process::WNOHANG</code>) and returns whether it has exited. Every worker
+is reaped here, so its exit status is kept for <a href="#worker_exit_status-instance_method" title="ActiveSupport::Testing::Parallelization::Server#worker_exit_status (method)">#worker_exit_status</a>
+whichever wait reaps it first.</p>
+  </div>
+</div>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L108-L119'>GitHub</a>&#8202;]</span>
+<div class='source_code h'>
+  <pre class='lines_num' data-start='108' data-end='119'></pre>
+  <div class='lines_code'>
+<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 108</span></pre>
+<pre class='code ruby'>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_reap_worker'>reap_worker</span>(<span class='id identifier rubyid_pid'>pid</span><span class='comma'>,</span> <span class='id identifier rubyid_flags'>flags</span> <span class='op'>=</span> <span class='int'>0</span>)
+  <span class='kw'>return</span> <span class='kw'>true</span> <span class='kw'>if</span> <span class='ivar'>@worker_exit_statuses</span>.<span class='id identifier rubyid_key?'>key?</span>(<span class='id identifier rubyid_pid'>pid</span>)
+
+  <span class='kw'>if</span> <span class='id identifier rubyid_result'>result</span> <span class='op'>=</span> <span class='const'>Process</span>.<span class='id identifier rubyid_waitpid2'>waitpid2</span>(<span class='id identifier rubyid_pid'>pid</span><span class='comma'>,</span> <span class='id identifier rubyid_flags'>flags</span>)
+    <span class='ivar'>@worker_exit_statuses</span>[<span class='id identifier rubyid_pid'>pid</span>] <span class='op'>=</span> <span class='id identifier rubyid_result'>result</span>.<span class='id identifier rubyid_last'>last</span>
+    <span class='kw'>true</span>
+  <span class='kw'>end</span>
+<span class='kw'>rescue</span> <span class='const'>Errno</span><span class='op'>::</span><span class='const'>ECHILD</span>
+  <span class='comment'># Not a child of this process, so its exit status is unknown.
+</span>  <span class='ivar'>@worker_exit_statuses</span>[<span class='id identifier rubyid_pid'>pid</span>] <span class='op'>=</span> <span class='kw'>nil</span>
+  <span class='kw'>true</span>
 <span class='kw'>end</span>
 </pre>
   </div>
@@ -333,14 +402,16 @@
 </ul>
 
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L20-L29'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L24-L35'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='20' data-end='29'></pre>
+  <pre class='lines_num' data-start='24' data-end='35'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 20</span></pre>
+<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 24</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_record'>record</span>(<span class='id identifier rubyid_reporter'>reporter</span><span class='comma'>,</span> <span class='id identifier rubyid_result'>result</span>)
+  <span class='ivar'>@reporter</span> <span class='op'>=</span> <span class='id identifier rubyid_reporter'>reporter</span>
+
   <span class='id identifier rubyid_raise'>raise</span> <span class='const'>DRb</span><span class='op'>::</span><span class='const'>DRbConnError</span> <span class='kw'>if</span> <span class='id identifier rubyid_result'>result</span>.<span class='id identifier rubyid_is_a?'>is_a?</span>(<span class='const'>DRb</span><span class='op'>::</span><span class='const'>DRbUnknown</span>)
 
   <span class='ivar'>@in_flight</span>.<span class='id identifier rubyid_delete'>delete</span>([<span class='id identifier rubyid_result'>result</span>.<span class='id identifier rubyid_klass'>klass</span><span class='comma'>,</span> <span class='id identifier rubyid_result'>result</span>.<span class='id identifier rubyid_name'>name</span>])
@@ -355,24 +426,114 @@
 </div>
 </section>
 
+<section class='method_details' id="record_worker_errors-instance_method">
+  <h3 class='signature '>
+    #<strong>record_worker_errors</strong>  
+  </h3>
+<div class='docstring'>
+  <div class='discussion'>
+    <p>Records each worker cleanup failure as a failed result, so the
+run is reported as failed. If no test result was ever recorded
+there is no reporter to record the failures with, so raise
+instead: the run must not pass silently.</p>
+  </div>
+</div>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L75-L102'>GitHub</a>&#8202;]</span>
+<div class='source_code h'>
+  <pre class='lines_num' data-start='75' data-end='102'></pre>
+  <div class='lines_code'>
+<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 75</span></pre>
+<pre class='code ruby'>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_record_worker_errors'>record_worker_errors</span>
+  <span class='comment'># Must be called after all workers have exited (see
+</span>  <span class='comment'># Parallelization#shutdown): a worker that has not finished its
+</span>  <span class='comment'># cleanup yet may still report an error.
+</span>  <span class='kw'>return</span> <span class='kw'>if</span> <span class='ivar'>@worker_errors</span>.<span class='id identifier rubyid_empty?'>empty?</span>
+
+  <span class='kw'>if</span> <span class='ivar'>@reporter</span>.<span class='id identifier rubyid_nil?'>nil?</span>
+    <span class='id identifier rubyid_failures'>failures</span> <span class='op'>=</span> <span class='ivar'>@worker_errors</span>.<span class='id identifier rubyid_map'>map</span> { <span class='op'>|</span><span class='id identifier rubyid_worker_number'>worker_number</span><span class='comma'>,</span> <span class='id identifier rubyid_error'>error</span><span class='op'>|</span>
+      <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>worker </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_worker_number'>worker_number</span><span class='embexpr_end'>}</span><span class='tstring_content'>: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_error'>error</span>.<span class='id identifier rubyid_class'>class</span><span class='embexpr_end'>}</span><span class='tstring_content'>: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_error'>error</span>.<span class='id identifier rubyid_message'>message</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
+    }.<span class='id identifier rubyid_join'>join</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>; </span><span class='tstring_end'>&quot;</span></span>)
+    <span class='id identifier rubyid_raise'>raise</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>parallelize_teardown failed (</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_failures'>failures</span><span class='embexpr_end'>}</span><span class='tstring_content'>)</span><span class='tstring_end'>&quot;</span></span>
+  <span class='kw'>end</span>
+
+  <span class='ivar'>@worker_errors</span>.<span class='id identifier rubyid_each'>each</span> <span class='kw'>do</span> <span class='op'>|</span>(<span class='id identifier rubyid_worker_number'>worker_number</span><span class='comma'>,</span> <span class='id identifier rubyid_error'>error</span>)<span class='op'>|</span>
+    <span class='id identifier rubyid_result'>result</span> <span class='op'>=</span> <span class='const'><a href="../../../Minitest.html" title="Minitest (module)">Minitest</a></span><span class='op'>::</span><span class='const'>Result</span>.<span class='id identifier rubyid_new'><a href="#new-class_method" title="ActiveSupport::Testing::Parallelization::Server.new (method)">new</a></span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>parallelize_teardown</span><span class='tstring_end'>&quot;</span></span>)
+    <span class='id identifier rubyid_result'>result</span>.<span class='id identifier rubyid_klass'>klass</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Parallelization worker </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_worker_number'>worker_number</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
+    <span class='id identifier rubyid_result'>result</span>.<span class='id identifier rubyid_time'>time</span> <span class='op'>=</span> <span class='int'>0</span>
+    <span class='comment'># Rails::TestUnitReporter builds its rerun snippet from the
+</span>    <span class='comment'># result&#39;s source location, so give these synthetic results one
+</span>    <span class='comment'># instead of leaving it nil (see Minitest::Result.from).
+</span>    <span class='id identifier rubyid_result'>result</span>.<span class='id identifier rubyid_source_location'>source_location</span> <span class='op'>=</span> [<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>unknown</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='op'>-</span><span class='int'>1</span>]
+    <span class='id identifier rubyid_result'>result</span>.<span class='id identifier rubyid_failures'>failures</span> <span class='op'>&lt;&lt;</span> <span class='const'><a href="../../../Minitest.html" title="Minitest (module)">Minitest</a></span><span class='op'>::</span><span class='const'>UnexpectedError</span>.<span class='id identifier rubyid_new'><a href="#new-class_method" title="ActiveSupport::Testing::Parallelization::Server.new (method)">new</a></span>(<span class='id identifier rubyid_error'>error</span>)
+    <span class='ivar'>@reporter</span>.<span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
+      <span class='ivar'>@reporter</span>.<span class='id identifier rubyid_prerecord'>prerecord</span>(<span class='const'><a href="PrerecordResultClass.html" title="ActiveSupport::Testing::Parallelization::PrerecordResultClass (class)">PrerecordResultClass</a></span>.<span class='id identifier rubyid_new'><a href="../Parallelization.html#new-class_method" title="ActiveSupport::Testing::Parallelization.new (method)">new</a></span>(<span class='id identifier rubyid_result'>result</span>.<span class='id identifier rubyid_klass'>klass</span>)<span class='comma'>,</span> <span class='id identifier rubyid_result'>result</span>.<span class='id identifier rubyid_name'>name</span>)
+      <span class='ivar'>@reporter</span>.<span class='id identifier rubyid_record'><a href="#record-instance_method" title="ActiveSupport::Testing::Parallelization::Server#record (method)">record</a></span>(<span class='id identifier rubyid_result'>result</span>)
+    <span class='kw'>end</span>
+  <span class='kw'>end</span>
+<span class='kw'>end</span>
+</pre>
+  </div>
+</div>
+</section>
+
 <section class='method_details' id="remove_dead_workers-instance_method">
   <h3 class='signature '>
     #<strong>remove_dead_workers</strong>(dead_pids)  
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L54-L61'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L126-L133'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='54' data-end='61'></pre>
+  <pre class='lines_num' data-start='126' data-end='133'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 54</span></pre>
+<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 126</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_remove_dead_workers'>remove_dead_workers</span>(<span class='id identifier rubyid_dead_pids'>dead_pids</span>)
   <span class='id identifier rubyid_dead_pids'>dead_pids</span>.<span class='id identifier rubyid_each'>each</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_dead_pid'>dead_pid</span><span class='op'>|</span>
     <span class='kw'>if</span> <span class='id identifier rubyid_worker_id'>worker_id</span> <span class='op'>=</span> <span class='ivar'>@worker_pids</span>.<span class='id identifier rubyid_key'>key</span>(<span class='id identifier rubyid_dead_pid'>dead_pid</span>)
-      <span class='ivar'>@active_workers</span>.<span class='id identifier rubyid_delete'>delete</span>(<span class='id identifier rubyid_worker_id'>worker_id</span>)
       <span class='ivar'>@worker_pids</span>.<span class='id identifier rubyid_delete'>delete</span>(<span class='id identifier rubyid_worker_id'>worker_id</span>)
+      <span class='ivar'>@worker_died</span> <span class='op'>=</span> <span class='kw'>true</span>
     <span class='kw'>end</span>
   <span class='kw'>end</span>
+<span class='kw'>end</span>
+</pre>
+  </div>
+</div>
+</section>
+
+<section class='method_details' id="report_worker_error-instance_method">
+  <h3 class='signature '>
+    #<strong>report_worker_error</strong>(worker_number, error)  
+  </h3>
+<div class='docstring'>
+  <div class='discussion'>
+    <p>Records an error raised by a worker's parallelize_teardown hooks.
+The error is reported as a failed result by <a href="#record_worker_errors-instance_method" title="ActiveSupport::Testing::Parallelization::Server#record_worker_errors (method)">#record_worker_errors</a>,
+so the test run fails instead of passing silently.</p>
+  </div>
+</div>
+<div class='tags'>
+  <p class='tag_title'>Raises:</p>
+<ul class='raise'>
+  <li>
+    <span class='type'>(<code>DRb::DRbConnError</code>)</span>
+  </li>
+</ul>
+
+</div>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L64-L69'>GitHub</a>&#8202;]</span>
+<div class='source_code h'>
+  <pre class='lines_num' data-start='64' data-end='69'></pre>
+  <div class='lines_code'>
+<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 64</span></pre>
+<pre class='code ruby'>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_report_worker_error'>report_worker_error</span>(<span class='id identifier rubyid_worker_number'>worker_number</span><span class='comma'>,</span> <span class='id identifier rubyid_error'>error</span>)
+  <span class='id identifier rubyid_raise'>raise</span> <span class='const'>DRb</span><span class='op'>::</span><span class='const'>DRbConnError</span> <span class='kw'>if</span> <span class='id identifier rubyid_error'>error</span>.<span class='id identifier rubyid_is_a?'>is_a?</span>(<span class='const'>DRb</span><span class='op'>::</span><span class='const'>DRbUnknown</span>)
+
+  <span class='ivar'>@worker_errors</span> <span class='op'>&lt;&lt;</span> [<span class='id identifier rubyid_worker_number'>worker_number</span><span class='comma'>,</span> <span class='id identifier rubyid_error'>error</span>]
+  <span class='kw'>nil</span>
 <span class='kw'>end</span>
 </pre>
   </div>
@@ -383,16 +544,19 @@
   <h3 class='signature '>
     #<strong>shutdown</strong>  
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L71-L96'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L143-L173'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='71' data-end='96'></pre>
+  <pre class='lines_num' data-start='143' data-end='173'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 71</span></pre>
+<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 143</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_shutdown'>shutdown</span>
-  <span class='comment'># Wait for initial queue to drain
-</span>  <span class='kw'>while</span> <span class='ivar'>@distributor</span>.<span class='id identifier rubyid_pending?'>pending?</span>
+  <span class='comment'># Wait for initial queue to drain. Tests queued for a worker that
+</span>  <span class='comment'># died would never drain, so stop waiting once one dies: closing the
+</span>  <span class='comment'># distributor still lets living workers take what is left to them.
+</span>  <span class='kw'>while</span> <span class='ivar'>@distributor</span>.<span class='id identifier rubyid_pending?'>pending?</span> <span class='op'>&amp;&amp;</span> <span class='op'>!</span><span class='ivar'>@worker_died</span>
+    <span class='id identifier rubyid_reap_dead_workers'><a href="#reap_dead_workers-instance_method" title="ActiveSupport::Testing::Parallelization::Server#reap_dead_workers (method)">reap_dead_workers</a></span>
     <span class='id identifier rubyid_sleep'>sleep</span> <span class='float'>0.1</span>
   <span class='kw'>end</span>
 
@@ -401,7 +565,9 @@
   <span class='id identifier rubyid_wait_for_active_workers'><a href="#wait_for_active_workers-instance_method" title="ActiveSupport::Testing::Parallelization::Server#wait_for_active_workers (method)">wait_for_active_workers</a></span>
 
   <span class='ivar'>@in_flight</span>.<span class='id identifier rubyid_values'>values</span>.<span class='id identifier rubyid_each'>each</span> <span class='kw'>do</span> <span class='op'>|</span>(<span class='id identifier rubyid_klass'>klass</span><span class='comma'>,</span> <span class='id identifier rubyid_name'>name</span><span class='comma'>,</span> <span class='id identifier rubyid_reporter'>reporter</span>)<span class='op'>|</span>
+    <span class='ivar'>@reporter</span> <span class='op'>=</span> <span class='id identifier rubyid_reporter'>reporter</span>
     <span class='id identifier rubyid_result'>result</span> <span class='op'>=</span> <span class='const'><a href="../../../Minitest.html" title="Minitest (module)">Minitest</a></span><span class='op'>::</span><span class='const'>Result</span>.<span class='id identifier rubyid_from'>from</span>(<span class='id identifier rubyid_klass'>klass</span>.<span class='id identifier rubyid_new'><a href="#new-class_method" title="ActiveSupport::Testing::Parallelization::Server.new (method)">new</a></span>(<span class='id identifier rubyid_name'>name</span>))
+    <span class='id identifier rubyid_result'>result</span>.<span class='id identifier rubyid_time'>time</span> <span class='op'>=</span> <span class='int'>0</span>
     <span class='id identifier rubyid_error'>error</span> <span class='op'>=</span> <span class='const'>RuntimeError</span>.<span class='id identifier rubyid_new'><a href="#new-class_method" title="ActiveSupport::Testing::Parallelization::Server.new (method)">new</a></span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>result not reported</span><span class='tstring_end'>&quot;</span></span>)
     <span class='id identifier rubyid_error'>error</span>.<span class='id identifier rubyid_set_backtrace'>set_backtrace</span>([<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_end'>&quot;</span></span>])
     <span class='id identifier rubyid_result'>result</span>.<span class='id identifier rubyid_failures'>failures</span> <span class='op'>&lt;&lt;</span> <span class='const'><a href="../../../Minitest.html" title="Minitest (module)">Minitest</a></span><span class='op'>::</span><span class='const'>UnexpectedError</span>.<span class='id identifier rubyid_new'><a href="#new-class_method" title="ActiveSupport::Testing::Parallelization::Server.new (method)">new</a></span>(<span class='id identifier rubyid_error'>error</span>)
@@ -425,16 +591,18 @@
   <h3 class='signature '>
     #<strong>start_worker</strong>(worker_id, worker_pid)  
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L44-L47'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L50-L55'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='44' data-end='47'></pre>
+  <pre class='lines_num' data-start='50' data-end='55'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 44</span></pre>
+<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 50</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_start_worker'>start_worker</span>(<span class='id identifier rubyid_worker_id'>worker_id</span><span class='comma'>,</span> <span class='id identifier rubyid_worker_pid'>worker_pid</span>)
-  <span class='ivar'>@active_workers</span>[<span class='id identifier rubyid_worker_id'>worker_id</span>] <span class='op'>=</span> <span class='kw'>true</span>
-  <span class='ivar'>@worker_pids</span>[<span class='id identifier rubyid_worker_id'>worker_id</span>] <span class='op'>=</span> <span class='id identifier rubyid_worker_pid'>worker_pid</span>
+  <span class='comment'># A worker is active while it has a pid here. Parallelization#start
+</span>  <span class='comment'># also registers each worker it forks, which can race with the
+</span>  <span class='comment'># worker&#39;s own calls, so each of these is a single write.
+</span>  <span class='ivar'>@worker_pids</span>[<span class='id identifier rubyid_worker_id'>worker_id</span>] <span class='op'>=</span> <span class='id identifier rubyid_worker_pid'>worker_pid</span>
 <span class='kw'>end</span>
 </pre>
   </div>
@@ -445,15 +613,14 @@
   <h3 class='signature '>
     #<strong>stop_worker</strong>(worker_id)  
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L49-L52'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L57-L59'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='49' data-end='52'></pre>
+  <pre class='lines_num' data-start='57' data-end='59'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 49</span></pre>
+<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 57</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_stop_worker'>stop_worker</span>(<span class='id identifier rubyid_worker_id'>worker_id</span>)
-  <span class='ivar'>@active_workers</span>.<span class='id identifier rubyid_delete'>delete</span>(<span class='id identifier rubyid_worker_id'>worker_id</span>)
   <span class='ivar'>@worker_pids</span>.<span class='id identifier rubyid_delete'>delete</span>(<span class='id identifier rubyid_worker_id'>worker_id</span>)
 <span class='kw'>end</span>
 </pre>
@@ -465,11 +632,11 @@
   <h3 class='signature priv'>
     #<strong>wait_for_active_workers</strong>   <span class="extras">(<span class='priv'>private</span>)</span>
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L99-L104'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L176-L181'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='99' data-end='104'></pre>
+  <pre class='lines_num' data-start='176' data-end='181'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 99</span></pre>
+<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 176</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_wait_for_active_workers'>wait_for_active_workers</span>
@@ -477,6 +644,30 @@
     <span class='id identifier rubyid_reap_dead_workers'><a href="#reap_dead_workers-instance_method" title="ActiveSupport::Testing::Parallelization::Server#reap_dead_workers (method)">reap_dead_workers</a></span>
     <span class='id identifier rubyid_sleep'>sleep</span> <span class='float'>0.1</span>
   <span class='kw'>end</span>
+<span class='kw'>end</span>
+</pre>
+  </div>
+</div>
+</section>
+
+<section class='method_details' id="worker_exit_status-instance_method">
+  <h3 class='signature '>
+    #<strong>worker_exit_status</strong>(pid)  
+  </h3>
+<div class='docstring'>
+  <div class='discussion'>
+    <p>The <a href="../../../Process/Status.html" title="Process::Status (class)"><code>::Process::Status</code></a> of a worker reaped by <a href="#reap_worker-instance_method" title="ActiveSupport::Testing::Parallelization::Server#reap_worker (method)">#reap_worker</a>, or nil.</p>
+  </div>
+</div>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activesupport/lib/active_support/testing/parallelization/server.rb#L122-L124'>GitHub</a>&#8202;]</span>
+<div class='source_code h'>
+  <pre class='lines_num' data-start='122' data-end='124'></pre>
+  <div class='lines_code'>
+<pre><span class='info file'># File 'activesupport/lib/active_support/testing/parallelization/server.rb', line 122</span></pre>
+<pre class='code ruby'>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_worker_exit_status'>worker_exit_status</span>(<span class='id identifier rubyid_pid'>pid</span>)
+  <span class='ivar'>@worker_exit_statuses</span>[<span class='id identifier rubyid_pid'>pid</span>]
 <span class='kw'>end</span>
 </pre>
   </div>

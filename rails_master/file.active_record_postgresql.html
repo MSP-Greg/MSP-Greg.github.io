@@ -66,6 +66,7 @@
 <p>This guide covers PostgreSQL specific usage of Active Record.</p>
 <p>After reading this guide, you will know:</p>
 <ul>
+<li>How to enable PostgreSQL extensions.</li>
 <li>How to use PostgreSQL's datatypes.</li>
 <li>How to use UUID primary keys.</li>
 <li>How to use identity columns.</li>
@@ -82,6 +83,67 @@ installed. Older versions are not supported.</p>
 <p>To get started with PostgreSQL have a look at the
 <a href="configuring.html#configuring-a-postgresql-database">configuring <a href="Rails.html" title="Rails (module)"><code>Rails</code></a> guide</a>.
 It describes how to properly set up Active Record for PostgreSQL.</p>
+<h2 id="Extensions">Extensions</h2>
+<p>PostgreSQL packages additional datatypes, functions, and operators as
+<a href="https://www.postgresql.org/docs/current/extend-extensions.html">extensions</a>.
+An extension is a database-level object: <code>CREATE EXTENSION</code> installs the SQL
+objects it bundles in one step, its name is unique within the database, and
+<code>DROP EXTENSION</code> removes those objects again as a whole.</p>
+<p>Enable an extension in a migration with <code>enable_extension</code>. It is reversible:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># db/migrate/20131009135255_enable_hstore.rb
+</span><span class='kw'>class</span> <span class='const'>EnableHstore</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Migration.html" title="ActiveRecord::Migration (class)">Migration</a></span>[<span class='float'>8.2</span>]
+  <span class='kw'>def</span> <span class='id identifier rubyid_change'>change</span>
+    <span class='id identifier rubyid_enable_extension'>enable_extension</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>hstore</span><span class='tstring_end'>&quot;</span></span>
+  <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<p>The extension itself does not belong to a schema, but the objects it installs,
+its member objects, do. By default they are created in the current default
+object creation schema, which is the first existing schema in
+<code>schema_search_path</code>. Pass <code>schema:</code> to install them elsewhere, for example to
+keep the hundreds of functions and types that PostGIS installs out of
+<code>public</code>. <code>schema:</code> names where the member objects go, not a schema the
+extension belongs to:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># db/migrate/20240101000000_install_postgis.rb
+</span><span class='kw'>class</span> <span class='const'>InstallPostgis</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Migration.html" title="ActiveRecord::Migration (class)">Migration</a></span>[<span class='float'>8.2</span>]
+  <span class='kw'>def</span> <span class='id identifier rubyid_change'>change</span>
+    <span class='id identifier rubyid_create_schema'>create_schema</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>postgis</span><span class='tstring_end'>&quot;</span></span>
+    <span class='id identifier rubyid_enable_extension'>enable_extension</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>postgis</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>schema:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>postgis</span><span class='tstring_end'>&quot;</span></span>
+  <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<p>The schema must exist before the extension is enabled, and it usually has to
+be added to <code>schema_search_path</code> for the extension's functions to be found.
+Some extensions, PostGIS among them, are not relocatable: the schema chosen
+when enabling them cannot be changed afterwards. Others fix their schema in
+their control file, such as <code>postgis_topology</code> with <code>topology</code>, and reject any
+other <code>schema:</code>.</p>
+<p>If the extension is already enabled, <code>enable_extension</code> does nothing, and
+<code>schema:</code> does not move its member objects.</p>
+<p>Disable an extension with <code>disable_extension</code>. It drops the extension by name,
+since the name alone identifies it. To revert a <code>disable_extension</code> in
+<code>change</code> with the member objects back in the schema they were installed in,
+pass that schema with <code>schema:</code>. Like the type passed to <code>remove_column</code>, it is
+only used when the migration is reverted and does not affect what is dropped:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># db/migrate/20240201000000_uninstall_postgis.rb
+</span><span class='kw'>class</span> <span class='const'>UninstallPostgis</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Migration.html" title="ActiveRecord::Migration (class)">Migration</a></span>[<span class='float'>8.2</span>]
+  <span class='kw'>def</span> <span class='id identifier rubyid_change'>change</span>
+    <span class='id identifier rubyid_disable_extension'>disable_extension</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>postgis</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>schema:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>postgis</span><span class='tstring_end'>&quot;</span></span>
+  <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<p>Without <code>schema:</code>, reverting such a migration installs the member objects in
+the current default object creation schema.</p>
+<p>Since extensions are not schema objects, <code>enable_extension</code> statements are
+always written to <code>db/schema.rb</code>, regardless of
+<a href="configuring.html#config-active-record-dump-schemas"><code>config.active_record.dump_schemas</code></a>.
+A schema that an <code>enable_extension</code> names with <code>schema:</code> in <code>db/schema.rb</code>,
+other than <code>public</code> and system schemas, is written before it as <code>create_schema</code>,
+with <code>if_not_exists: true</code> so that <code>db/schema.rb</code> also loads into a database
+where the schema already exists:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_create_schema'>create_schema</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>postgis</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>if_not_exists:</span> <span class='kw'>true</span>
+
+<span class='id identifier rubyid_enable_extension'>enable_extension</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>postgis</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>schema:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>postgis</span><span class='tstring_end'>&quot;</span></span></code></pre>
+<p>NOTE: Rails 7.1 to 8.1 expressed the schema as part of the name,
+as in <code>enable_extension &quot;heroku_ext.pgcrypto&quot;</code>. This form is deprecated in
+favor of the <code>schema:</code> option.</p>
 <h2 id="Datatypes">Datatypes</h2>
 <p>PostgreSQL offers a number of specific datatypes. The following is a list of types,
 that are supported by the PostgreSQL adapter.</p>

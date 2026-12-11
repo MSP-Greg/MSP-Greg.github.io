@@ -63,6 +63,148 @@
 <div id='content' class='file'>
 <ul>
 <li>
+<p>Fix <code>parallelize_teardown</code> blocks running against discarded connection pools.</p>
+<p>Since 8.1.4, Active Record discarded every connection pool before the
+application's <code>parallelize_teardown</code> blocks ran, so a block that used the
+database raised. The parent process also ran those blocks again, with no
+worker number. They now run only in the workers, with usable pools, and the
+parent discards its pools after the workers have exited.</p>
+<p><em>Alan Lacerda</em></p>
+</li>
+<li>
+<p>Raise instead of dropping a transaction that already sent queries when <code>verify!</code> reconnects.</p>
+<p>On a lost connection, <code>verify!</code> and <code>reconnect!(restore_transactions: true)</code>
+reconnected and returned with no transaction open when the transaction
+already sent queries and so could not be restored. Later writes in the
+<code>transaction</code> block were committed at once, and its rollback did not undo
+them. In transactional tests, writes after a lost connection leaked into
+later tests. They now raise <code>ActiveRecord::ConnectionFailed</code> and leave the
+transaction open for the block to roll back.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Fix enum predicates on attributes declared with <code>encrypts</code>.</p>
+<p><code>published?</code> compared the ciphertext with the enum value, so it always
+returned <code>false</code>. The encryption now wraps the enum, and any other
+attribute decoration, whichever is declared first.</p>
+<p><em>Manh Kha</em></p>
+</li>
+<li>
+<p>Honor MySQL <code>algorithm:</code> and <code>lock:</code> options in <code>remove_reference</code>.</p>
+<p><code>remove_reference(:posts, :user, algorithm: :inplace, lock: :none)</code> and
+<code>t.remove_references</code> in <code>change_table</code> silently dropped the options and
+ran a plain <code>ALTER TABLE</code>, even for an invalid algorithm.</p>
+<p><em>Bastin</em></p>
+</li>
+<li>
+<p>Restore a savepoint when <code>reconnect!</code> loses the connection while sending its <code>SAVEPOINT</code>.</p>
+<p>The <code>SAVEPOINT</code> marked its own transaction as dirty, so the retry of
+<code>reconnect!</code> restored no transaction and returned with none open. Writes
+inside the <code>transaction</code> blocks were then committed at once, and a rollback
+of those blocks did not undo them.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Don't re-send a retryable query after its <code>retry_deadline</code> has passed.</p>
+<p>A query that failed with a connection error was re-sent once the reconnect
+finished, even when the reconnect itself took the query past its
+<code>retry_deadline</code>. It now raises the original error instead.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Save nested autosave changes of records added to an autosave <code>has_and_belongs_to_many</code>
+or <code>has_many :through</code> collection.</p>
+<p>An existing record without changes of its own lost the changes of its autosave
+associations when it was added to such a collection of a new record. They are now
+saved with the owner.</p>
+<p>Fixes #32476.</p>
+<p><em>Édipo Féderle</em> and <em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Keep the enclosing <code>prevent_writes</code> when <code>connected_to</code> or <code>connected_to_all_shards</code>
+swaps only the shard.</p>
+<p>Writes inside <code>connected_to(shard:)</code> or <code>connected_to_all_shards</code> within
+<code>while_preventing_writes</code> or <code>connected_to(..., prevent_writes: true)</code> now
+raise <code>ActiveRecord::ReadOnlyError</code>.</p>
+<p><em>Asım Mirza Çiftler</em></p>
+</li>
+<li>
+<p>Fix <code>encrypts</code> in a subclass adding the attribute to the <code>encrypted_attributes</code>
+of its parent and siblings.</p>
+<p><em>Asım Mirza Çiftler</em></p>
+</li>
+<li>
+<p>Add <code>ActiveRecord::Relation#distinct_on</code> to keep the first record of each set
+of records with the same values in the given columns.</p>
+<pre class="code ruby"><code class="ruby"><span class='const'>Message</span>.<span class='id identifier rubyid_order'>order</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_user_id'>user_id</span><span class='comma'>,</span> <span class='label'>created_at:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_desc'>desc</span>).<span class='id identifier rubyid_distinct_on'>distinct_on</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_user_id'>user_id</span>)
+<span class='comment'># =&gt; the latest message of each user</span></code></pre>
+<p>PostgreSQL uses <code>DISTINCT ON</code>. Other databases use the <code>ROW_NUMBER()</code> window
+function, which needs MySQL 8.0 or MariaDB 10.2.</p>
+<p><em>Ali Ismayilov</em></p>
+</li>
+<li>
+<p>Prevent deadlocks between transactions that touch the same records through <code>touch: true</code> associations.</p>
+<p>Records are now sorted before their <code>before_commit</code> callbacks run: deepest
+<code>belongs_to ..., touch: true</code> chain first, then by table name, then by id.
+Concurrent transactions that touch the same parents now update them in the
+same order instead of the order the records were saved in.</p>
+<p><em>Andrew Vit</em></p>
+</li>
+<li>
+<p>Fix a connection checkout waiting for its whole <code>checkout_timeout</code> after
+another thread failed to establish a connection.</p>
+<p>A connection that is being established counts towards the size of the pool,
+so a checkout that found the pool full because of one started to wait for
+a connection to be checked in. When that connection could not be
+established, nothing woke the waiting checkout, which raised
+<code>ActiveRecord::ConnectionTimeoutError</code> on a pool below its maximum size.
+It now establishes its own connection.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Fix a connection checkout waiting for its whole <code>checkout_timeout</code> while the pool has room.</p>
+<p>A checkout that found new connections blocked by a <code>disconnect</code> or
+<code>clear_reloadable_connections</code> in another thread could start to wait only
+after that operation had finished and made connections for the waiting
+threads, so nothing woke it. <code>flush</code> could also take the connection a
+checkin had just handed to a waiting thread, and unlike <code>remove</code> it did not
+make a new one for it. Either way the checkout raised
+<code>ActiveRecord::ConnectionTimeoutError</code> on a pool below its maximum size.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Deprecate passing a schema-qualified extension name to <code>enable_extension</code>
+and <code>disable_extension</code> on PostgreSQL in favor of the <code>:schema</code> option.</p>
+<p>An extension is not a schema object; the schema only names where its
+member objects go.</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># Before
+</span><span class='id identifier rubyid_enable_extension'>enable_extension</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>heroku_ext.pgcrypto</span><span class='tstring_end'>&quot;</span></span>
+
+<span class='comment'># After
+</span><span class='id identifier rubyid_enable_extension'>enable_extension</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>pgcrypto</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>schema:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>heroku_ext</span><span class='tstring_end'>&quot;</span></span></code></pre>
+<p><code>db/schema.rb</code> is dumped with the new syntax.
+<code>disable_extension</code> accepts <code>:schema</code> so that such a migration can be
+reverted. Migrations and schema files for 8.1 or earlier keep accepting
+the schema-qualified name without a warning.</p>
+<p><em>Yasuo Honda</em></p>
+</li>
+<li>
+<p>Fix <code>in_batches</code> and <code>find_each</code> on a relation with an offset.</p>
+<p>The offset was applied again to every batch query and kept on the yielded
+relations, so batches skipped records and <code>update_all</code> / <code>delete_all</code> on
+them missed records.</p>
+<pre class="code ruby"><code class="ruby"><span class='const'>Post</span>.<span class='id identifier rubyid_order'>order</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_id'>id</span>).<span class='id identifier rubyid_offset'>offset</span>(<span class='int'>1</span>).<span class='id identifier rubyid_limit'>limit</span>(<span class='int'>3</span>).<span class='id identifier rubyid_in_batches'>in_batches</span>(<span class='label'>of:</span> <span class='int'>2</span>).<span class='id identifier rubyid_update_all'>update_all</span>(<span class='label'>views:</span> <span class='int'>1</span>)
+<span class='comment'># Before: updates 1 record
+</span><span class='comment'># After:  updates 3 records</span></code></pre>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Honor MySQL <code>algorithm:</code> and <code>lock:</code> options in <code>remove_timestamps</code>.</p>
+<p>This also applies them when <code>change_table</code> removes timestamps and when
+a migration reverts <code>add_timestamps</code>.</p>
+<p><em>Kengo Johira</em></p>
+</li>
+<li>
 <p>Honor MySQL <code>algorithm:</code> and <code>lock:</code> options when removing multiple columns.</p>
 <p><em>Andy Wang</em></p>
 </li>
@@ -164,10 +306,12 @@ database default function would be used instead.</p>
 <code>with_lock</code> by passing a symbol, resolved by the database adapter:</p>
 <pre class="code ruby"><code class="ruby"><span class='const'>Account</span>.<span class='id identifier rubyid_lock'>lock</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_no_key_update'>no_key_update</span>).<span class='id identifier rubyid_find'>find</span>(<span class='int'>1</span>)  <span class='comment'># SELECT ... FOR NO KEY UPDATE
 </span><span class='id identifier rubyid_account'>account</span>.<span class='id identifier rubyid_with_lock'>with_lock</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_share'>share</span>) { <span class='op'>...</span> }     <span class='comment'># FOR SHARE / LOCK IN SHARE MODE</span></code></pre>
-<p>Supported strengths are <code>:update</code> (all adapters), <code>:share</code> (PostgreSQL
-and MySQL), and <code>:no_key_update</code> / <code>:key_share</code> (PostgreSQL). An
-<code>ArgumentError</code> is raised when the adapter does not support the requested
-strength. Previously, passing a symbol silently disabled locking.</p>
+<p>PostgreSQL and MySQL support <code>:update</code> and <code>:share</code>. PostgreSQL also
+supports <code>:no_key_update</code> and <code>:key_share</code>. Both adapters raise
+<code>ArgumentError</code> for an unsupported strength. Previously, passing a symbol
+silently disabled locking.</p>
+<p>SQLite continues to ignore all lock clauses, including unknown lock
+strengths.</p>
 <p>On PostgreSQL, <code>:no_key_update</code> provides the same mutual exclusion
 between writers as <code>FOR UPDATE</code> without blocking the <code>FOR KEY SHARE</code>
 locks taken by foreign-key checks — so inserts into tables referencing

@@ -63,6 +63,65 @@
 <div id='content' class='file'>
 <ul>
 <li>
+<p>Fix <code>ActiveSupport::CurrentAttributes</code> subclasses missing attribute defaults added to their parent class later.</p>
+<p><em>Carlos Daniel Pohlod</em></p>
+</li>
+<li>
+<p>Fix parallel tests hanging forever when a worker stops early.</p>
+<p>A worker that left its loop with an exception other than <code>Interrupt</code>
+(a <code>parallelize_setup</code> hook raising <code>LoadError</code> or calling <code>exit</code>, a
+test calling <code>exit</code> or receiving <code>SIGTERM</code>, or a reporter that raises)
+unregistered itself as if it had finished, so the server waited forever
+for the tests left in its queue. The worker now reports why it stopped,
+which fails the run, and the server handles it as a worker that died.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Add <code>ActiveSupport::Duration#in_quarters</code></p>
+<pre class="code ruby"><code class="ruby"><span class='int'>3</span>.<span class='id identifier rubyid_months'>months</span>.<span class='id identifier rubyid_in_quarters'>in_quarters</span> <span class='comment'># =&gt; 1.0
+</span><span class='int'>1</span>.<span class='id identifier rubyid_year'>year</span>.<span class='id identifier rubyid_in_quarters'>in_quarters</span> <span class='comment'># =&gt; 4.0</span></code></pre>
+<p><em>Sean Doyle</em></p>
+</li>
+<li>
+<p>Fix parallel tests hanging forever when a worker dies right after it is forked.</p>
+<p>The server only knew a worker once the worker had registered itself, so
+when one was killed before that, the server waited forever for the tests
+in its queue. A worker that registered late could also run a test after
+the server had given up on it, and the test had no result if the worker
+died in it. The parent now registers each worker when it forks it, so a
+worker that dies early fails the run instead of hanging it, and the test
+of a late worker is reported as not reported. As when a worker dies with
+tests left in its queue, those tests get no result without work stealing.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Fix parallel tests passing when a worker exits with a non-zero status.</p>
+<p>A worker whose <code>parallelize_teardown</code> raised an exception that is not a
+<code>StandardError</code> (a failed assertion, <code>NotImplementedError</code>), called
+<code>exit!</code>, or was killed after recording its last result, exited without
+reporting a failure, and the run passed. The parent now keeps each
+worker's exit status when it reaps it, and records a non-zero one as a
+failed <code>parallelize_teardown</code> result, so the run fails.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Fix parallel tests hanging forever when a worker dies with tests left in its queue.</p>
+<p>When a worker process was killed (a segfault or the OOM killer) while tests
+were still assigned to it, the server waited forever for its queue to
+drain. It now reaps dead workers while it waits, and reports the test the
+worker was running as not reported.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Fix a worker whose <code>parallelize_teardown</code> raises not failing the test run.</p>
+<p>When a cleanup hook raised in a worker, the worker died before calling
+<code>stop_worker</code>, so the server reaped it silently and Minitest reported
+success. The worker now reports the error to the server (and always calls
+<code>stop_worker</code>), and the server records it as a failed result during
+shutdown, so the run fails and the summary counts the error.</p>
+<p><em>Azmi Muwahid</em></p>
+</li>
+<li>
 <p>Add <code>assert_true</code> and <code>assert_false</code> to <code>ActiveSupport::Testing::Assertions</code>.</p>
 <p>These assertions require the exact boolean values <code>true</code> and <code>false</code>,
 respectively, rather than checking truthiness or falsiness.</p>
