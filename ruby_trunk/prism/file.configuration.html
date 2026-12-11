@@ -92,9 +92,123 @@
 </ul>
 <p>Whenever the structure of the nodes changes, you can run <code>rake templates</code> to regenerate these files. Alternatively tasks like <code>rake test</code> should pick up on these changes automatically. Every file that is templated will include a comment at the top indicating that it was generated and that changes should be made to the template and not the generated file.</p>
 <p><code>config.yml</code> has a couple of top level fields, which we'll describe below.</p>
+<h2 id="errors_and_warnings_"><code>errors</code> and <code>warnings</code></h2>
+<p>Each entry defines a diagnostic name, message, and level. Errors default to <code>syntax</code> and warnings default to <code>default</code>. The order determines the diagnostic IDs used in serialization.</p>
+<p>Each <code>{format}</code> consumes the next argument. For example, <code>key {slice} is duplicated and overwritten on line {line}</code> takes a <code>pm_string_t</code> followed by an <code>int32_t</code>. Its callers use <code>pm_diagnostic_list_append_slice_line</code>. Messages with no substitutions use <code>pm_diagnostic_list_append</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Format</th>
+<th>C argument</th>
+<th>Display</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>slice</code></td>
+<td><code>pm_string_t</code></td>
+<td>Text from a C string or a bounded source slice</td>
+</tr>
+<tr>
+<td><code>byte</code></td>
+<td><code>uint8_t</code></td>
+<td>One character</td>
+</tr>
+<tr>
+<td><code>hex</code>, <code>hex2</code></td>
+<td><code>uint8_t</code></td>
+<td>Uppercase hexadecimal, padded to two digits for <code>hex2</code></td>
+</tr>
+<tr>
+<td><code>line</code></td>
+<td><code>int32_t</code></td>
+<td>Signed decimal line number</td>
+</tr>
+</tbody>
+</table>
+<h3 id="Message_composition">Message composition</h3>
+<p>When composing an error message, use sentence fragments.</p>
+<p>Try describing the property of the code that caused the error, rather than
+the rule that is being violated. It may help to use a fragment that completes
+a sentence beginning, &quot;the parser encountered (a) ...&quot;. If appropriate, add a
+description of the rule violation (or other helpful context) after a
+semicolon.</p>
+<p>For example, instead of &quot;control escape sequence cannot be doubled&quot;, prefer:</p>
+<blockquote>
+<p>&quot;invalid control escape sequence; control cannot be repeated&quot;</p>
+</blockquote>
+<p>In some cases, where the failure is more general or syntax expectations are
+violated, it may make more sense to use a fragment that completes a sentence
+beginning, &quot;the parser ...&quot;.</p>
+<p>For example:</p>
+<blockquote>
+<p>&quot;expected an expression after <code>(</code>&quot;
+&quot;cannot parse the expression&quot;</p>
+</blockquote>
+<h3 id="Message_style_guide">Message style guide</h3>
+<ul>
+<li>Use articles like &quot;a&quot;, &quot;an&quot;, and &quot;the&quot; when appropriate.
+<ul>
+<li>e.g., prefer &quot;cannot parse the expression&quot; to &quot;cannot parse expression&quot;.</li>
+</ul>
+</li>
+<li>Use the common name for tokens and nodes.
+<ul>
+<li>e.g., prefer &quot;keyword splat&quot; to &quot;assoc splat&quot;</li>
+<li>e.g., prefer &quot;embedded document&quot; to &quot;embdoc&quot;</li>
+</ul>
+</li>
+<li>Do not capitalize the initial word of the message.</li>
+<li>Use back ticks around token literals
+<ul>
+<li>e.g., &quot;Expected a <code>=&gt;</code> between the hash key and value&quot;</li>
+</ul>
+</li>
+<li>Do not use <code>.</code> or other punctuation at the end of the message.</li>
+<li>Do not use contractions like &quot;can't&quot;. Prefer &quot;cannot&quot; to &quot;can not&quot;.</li>
+<li>For tokens that can have multiple meanings, reference the token and its meaning.
+<ul>
+<li>e.g., &quot;<code>*</code> splat argument&quot; is clearer and more complete than &quot;splat argument&quot; or &quot;<code>*</code> argument&quot;</li>
+</ul>
+</li>
+</ul>
+<h3 id="Error_names_PM_ERR_">Error names (PM_ERR_*)</h3>
+<ul>
+<li>When appropriate, prefer node name to token name.
+<ul>
+<li>e.g., prefer &quot;SPLAT&quot; to &quot;STAR&quot; in the context of argument parsing.</li>
+</ul>
+</li>
+<li>Prefer token name to common name.
+<ul>
+<li>e.g., prefer &quot;STAR&quot; to &quot;ASTERISK&quot;.</li>
+</ul>
+</li>
+<li>Try to order the words in the name from more general to more specific,
+<ul>
+<li>e.g., &quot;INVALID_NUMBER_DECIMAL&quot; is better than &quot;DECIMAL_INVALID_NUMBER&quot;.</li>
+<li>When in doubt, look for similar patterns and name them so that they are grouped when lexically
+sorted. See PM_ERR_ARGUMENT_NO_FORWARDING_* for an example.</li>
+</ul>
+</li>
+</ul>
+<h3 id="Level">Level</h3>
+<p>For errors, they are:</p>
+<ul>
+<li><code>PM_ERROR_LEVEL_SYNTAX</code> - Errors that should raise SyntaxError.</li>
+<li><code>PM_ERROR_LEVEL_ARGUMENT</code> - Errors that should raise ArgumentError.</li>
+<li><code>PM_ERROR_LEVEL_LOAD</code> - Errors that should raise LoadError.</li>
+<li><code>PM_ERROR_LEVEL_STACK</code> - Errors that should raise SystemStackError.</li>
+<li><code>PM_ERROR_LEVEL_ENCODING_COMPATIBILITY</code> - Errors that should raise Encoding::CompatibilityError.</li>
+</ul>
+<p>For warnings, they are:</p>
+<ul>
+<li><code>PM_WARNING_LEVEL_DEFAULT</code> - Warnings that appear for <code>ruby -c -e 'code'</code>.</li>
+<li><code>PM_WARNING_LEVEL_VERBOSE</code> - Warnings that appear with <code>-w</code>, as in <code>ruby -w -c -e 'code'</code>.</li>
+</ul>
 <h2 id="tokens_"><code>tokens</code></h2>
 <p>This is a list of tokens to be used by the lexer. It is shared here so that it can be templated out into both an enum and a function that is used for debugging that returns the name of the token.</p>
-<p>Each token is expected to have a <code>name</code> key and a <code>comment</code> key (both as strings). Optionally they can have a <code>value</code> key (an integer) which is used to represent the value in the enum.</p>
+<p>Each token has a <code>name</code>, a <code>comment</code>, and a <code>diagnostic_name</code>, all strings. Diagnostics use <code>diagnostic_name</code> verbatim, including any quotes around punctuation or keywords. An optional integer <code>value</code> sets the value in the enum.</p>
 <p>In C these tokens will be templated out with the prefix <code>PM_TOKEN_</code>. For example, if you have a <code>name</code> key with the value <code>PERCENT</code>, you can access this in C through <code>PM_TOKEN_PERCENT</code>.</p>
 <h2 id="flags_"><code>flags</code></h2>
 <p>Sometimes we need to communicate more information in the tree than can be represented by the types of the nodes themselves. For example, we need to represent the flags passed to a regular expression or the type of call that a call node is performing. In these circumstances, it's helpful to reference a bitset of flags. This field is a list of flags that can be used in the nodes.</p>

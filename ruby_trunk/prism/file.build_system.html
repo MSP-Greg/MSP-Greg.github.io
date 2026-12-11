@@ -88,6 +88,7 @@ loaded per process (i.e., at most one version of the prism <em>gem</em> loaded i
 <h2 id="The_various_ways_to_build_prism">The various ways to build prism</h2>
 <h3 id="Building_from_ruby_prism_repository_with_bundle_exec_rake_">Building from ruby/prism repository with <code>bundle exec rake</code></h3>
 <p><code>rake</code> calls <code>make</code> and then uses <code>Rake::ExtensionTask</code> to compile the C extension (see above).</p>
+<p>Changes to the extension's configuration options, passed after <code>--</code> or through <code>CONFIGURE_ARGS</code>, rerun <code>extconf.rb</code> and rebuild the extension. For example, <code>bundle exec rake compile -- --with-cflags=-O0</code> changes its compiler flags without requiring <code>rake clobber</code>.</p>
 <h3 id="Building_the_prism_gem_by_gem_install_bundle_install_">Building the prism gem by <code>gem install/bundle install</code></h3>
 <p>The gem contains the pre-generated templates.</p>
 <p>When installing the gem on CRuby, <code>extconf.rb</code> is used and that compiles the C extension with mkmf, including both the extension files and the sources of prism itself.</p>
@@ -135,8 +136,20 @@ and links to <code>libprism.a</code> (to avoid exporting symbols, so no conflict
 <li><code>-Wl,-Bsymbolic</code> (ELF platforms) - Bind the library's internal calls to its own exported functions at link time, so that they cannot be redirected to another copy of libprism loaded in the same process</li>
 </ul>
 <h4 id="Flags">Flags</h4>
-<p><code>make</code> respects the <code>MAKEFLAGS</code> environment variable. As such, to speed up the build you can run:</p>
-<pre class="code ruby"><code class="ruby"><span class='const'>MAKEFLAGS</span><span class='op'>=</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>-j10</span><span class='tstring_end'>&quot;</span></span> <span class='id identifier rubyid_bundle'>bundle</span> <span class='id identifier rubyid_exec'>exec</span> <span class='id identifier rubyid_rake'>rake</span> <span class='id identifier rubyid_compile'>compile</span></code></pre>
+<p><code>make</code> respects the <code>MAKEFLAGS</code> environment variable. <code>rake</code> sets it to run one job per processor when it is not already set, so to choose a different number of jobs you can run:</p>
+<pre class="code ruby"><code class="ruby"><span class='const'>MAKEFLAGS</span><span class='op'>=</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>-j4</span><span class='tstring_end'>&quot;</span></span> <span class='id identifier rubyid_bundle'>bundle</span> <span class='id identifier rubyid_exec'>exec</span> <span class='id identifier rubyid_rake'>rake</span> <span class='id identifier rubyid_compile'>compile</span></code></pre>
+<h2 id="Build_variants">Build variants</h2>
+<p>A build variant is chosen by an environment variable, which both the C extension (through <code>ext/prism/extconf.rb</code>) and <code>libprism</code> (through the <code>Makefile</code>) read. A variant is on when its variable is set, even to an empty value:</p>
+<ul>
+<li><code>PRISM_BUILD_DEBUG</code> - Defines the <code>PRISM_BUILD_DEBUG</code> build option below.</li>
+<li><code>PRISM_BUILD_MINIMAL</code> - Defines the <code>PRISM_BUILD_MINIMAL</code> build option below.</li>
+<li><code>PRISM_BUILD_NDEBUG</code> - Defines <code>NDEBUG</code>, which compiles out the assertions.</li>
+<li><code>PRISM_BUILD_ASAN</code> - Compiles with the address sanitizer. <code>rake test:asan</code> preloads the sanitizer runtime and runs the tests against this variant.</li>
+<li><code>PRISM_BUILD_UBSAN</code> - Compiles with the undefined behavior sanitizer, which aborts on the first undefined behavior it detects. <code>rake test:ubsan</code> runs the tests against this variant.</li>
+</ul>
+<p>For example, this builds the minimal variant and runs the tests against it:</p>
+<pre class="code ruby"><code class="ruby"><span class='const'>PRISM_BUILD_MINIMAL</span><span class='op'>=</span><span class='int'>1</span> <span class='id identifier rubyid_bundle'>bundle</span> <span class='id identifier rubyid_exec'>exec</span> <span class='id identifier rubyid_rake'>rake</span></code></pre>
+<p>Each combination of variants builds the C extension in its own directory under <code>tmp/</code>, and <code>libprism</code> is rebuilt in <code>build/</code> whenever its flags change, so switching between variants never needs <code>rake clobber</code>. The <code>minimal</code> and <code>all-no-debug</code> targets of the <code>Makefile</code> remain as shorthands for building <code>libprism</code> alone; <code>all-no-debug</code> also compiles with <code>-O3</code>.</p>
 <h2 id="Build_options">Build options</h2>
 <ul>
 <li><code>PRISM_BUILD_DEBUG</code> - Will cause all file reading to copy into its own allocation to allow easier tracking of reading off the end of the buffer. By default this is off.</li>
