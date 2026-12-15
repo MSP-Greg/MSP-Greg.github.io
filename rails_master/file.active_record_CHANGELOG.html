@@ -63,6 +63,180 @@
 <div id='content' class='file'>
 <ul>
 <li>
+<p>Don't send the <code>COMMIT</code> or <code>RELEASE SAVEPOINT</code> of a transaction block that
+rescued a failed reconnect to a connection without its transaction.</p>
+<p>When a retryable query lost the connection inside a clean transaction and
+no reconnect succeeded, a block that rescued the error and returned sent
+its <code>COMMIT</code> or <code>RELEASE SAVEPOINT</code> to a new connection that never got the
+matching <code>BEGIN</code> or <code>SAVEPOINT</code>, and raised <code>ActiveRecord::StatementInvalid</code>.
+The connection is now reconnected, and its transactions restored, before
+the transaction is committed.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Raise instead of returning from a <code>transaction</code> block whose nested
+<code>requires_new: true</code> block was interrupted after it returned, when the
+application rescued the interrupt. The outer block took the savepoint for
+its own transaction, sent no <code>COMMIT</code>, and returned with nothing committed.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Throw away a connection whose transaction was interrupted again while it
+was being cleaned up, instead of returning it to the pool inside that
+transaction, where the next request's writes are never committed.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Keep <code>readonly</code> and strict loading when <code>becomes</code> returns another class.</p>
+<p><code>becomes</code> with a different class dropped the record's readonly flag and
+its strict loading setting, so a readonly record could be saved through
+the returned instance. Calling <code>becomes</code> with the same class already kept
+them.</p>
+<p><em>Islam Gagiev</em></p>
+</li>
+<li>
+<p>Fix <code>where.associated</code> and <code>where.missing</code> to match records, not rows.</p>
+<p>Both matched the association by joining it, and a join returns one row per
+associated record. <code>where.associated</code> returned a record once per associated
+record it has, and <code>where.missing</code> matched a record as soon as one of its
+rows had no match, rather than none of them:</p>
+<pre class="code ruby"><code class="ruby"><span class='const'>Post</span>.<span class='id identifier rubyid_where'>where</span>.<span class='id identifier rubyid_associated'>associated</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span>).<span class='id identifier rubyid_pluck'>pluck</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_id'>id</span>)
+<span class='comment'># before: [1, 1, 1, 2]
+</span><span class='comment'># after:  [1, 2]
+</span>
+<span class='comment'># An author whose posts have comments, but who also has a post without any.
+</span><span class='const'>Author</span>.<span class='id identifier rubyid_where'>where</span>.<span class='id identifier rubyid_missing'>missing</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span>).<span class='id identifier rubyid_include?'>include?</span>(<span class='id identifier rubyid_author'>author</span>)
+<span class='comment'># before: true
+</span><span class='comment'># after:  false</span></code></pre>
+<p>The association is matched with a subquery instead, so the associated table
+is no longer joined and conditions on it have to be combined with an
+explicit join:</p>
+<pre class="code ruby"><code class="ruby"><span class='const'>Post</span>.<span class='id identifier rubyid_joins'>joins</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span>).<span class='id identifier rubyid_where'>where</span>.<span class='id identifier rubyid_associated'>associated</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span>).<span class='id identifier rubyid_merge'>merge</span>(<span class='const'>Comment</span>.<span class='id identifier rubyid_where'>where</span>(<span class='label'>approved:</span> <span class='kw'>true</span>))</code></pre>
+<p>That incompatibility is why the fix is opt-in, with
+<code>config.active_record.where_association_uses_subquery</code>. Enabled by
+<code>load_defaults 8.2</code>.</p>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Fix writing and querying <code>bytea[]</code> columns on PostgreSQL.</p>
+<p>A binary value inside an array was sent as a bind parameter hash instead of
+text, so saving a record raised <code>PG::InvalidTextRepresentation</code>:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># t.binary :chunks, array: true
+</span><span class='const'>Upload</span>.<span class='id identifier rubyid_create!'>create!</span>(<span class='label'>chunks:</span> [<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>\x00\xFF</span><span class='tstring_end'>&quot;</span></span>.<span class='id identifier rubyid_b'>b</span>])
+<span class='comment'># =&gt; ActiveRecord::StatementInvalid before, saved now</span></code></pre>
+<p><em>Esteve Castells</em></p>
+</li>
+<li>
+<p>Remove deprecated <code>ActiveRecord::DatabaseConfigurations::HashConfig#pool</code>.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Remove deprecated <code>ActiveRecord::Base.signed_id_verifier_secret</code>.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Always raise <code>ActiveRecord::MissingRequiredOrderError</code> when an order dependent
+finder method (e.g. <code>#first</code>, <code>#last</code>) is called without <code>order</code> values on a
+model with no order columns to fall back on.</p>
+<p>Remove deprecated <code>config.active_record.raise_on_missing_required_finder_order_columns</code>.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Raise <code>ActiveRecord::ActiveRecordError</code> when calling <code>update_all</code> on a relation
+with <code>distinct</code>, <code>with</code> or <code>with_recursive</code>, like <code>delete_all</code> does.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Reset a collection association after <code>insert</code>, <code>insert_all</code>, <code>insert!</code>,
+<code>insert_all!</code>, <code>upsert</code> and <code>upsert_all</code>, dropping the unpersisted records
+it holds.</p>
+<p>Calling them with unpersisted records in the association was deprecated
+in Rails 8.1. Save those records first, or keep a reference to them before
+calling the bulk method.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Stop reconnecting a connection thrown away by a failed transaction
+rollback, which leaked it and its database session outside the pool.</p>
+<p>When the rollback of a nested transaction failed, the connection was
+removed from the pool and disconnected, but the outer transaction's
+rollback connected it again, and nothing ever closed it.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Keep a transaction block in its transaction when a reconnect for its first
+query fails while configuring the new connection, instead of running the
+block's next statements outside any transaction.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Roll back a transaction interrupted right after its <code>BEGIN</code>, instead of
+returning the connection to the pool inside that transaction.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Reconnect a PostgreSQL connection left busy by a query interrupted with
+<code>Timeout.timeout</code> or <code>Thread#raise</code>, instead of waiting for that query to
+finish.</p>
+<p>The interrupted query keeps running on the server until it finishes or
+reaches the server's <code>statement_timeout</code>, which can be set with the
+<code>variables</code> option in <code>database.yml</code>.</p>
+<p><em>Cestercian</em></p>
+</li>
+<li>
+<p>Raise instead of returning from a transaction block whose connection was
+lost, when the <code>COMMIT</code> would otherwise reconnect and succeed on a
+connection with nothing to commit.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Fix <code>save</code> and <code>destroy</code> returning a truthy value when a <code>before_commit</code>
+callback rolls the transaction back with <code>ActiveRecord::Rollback</code>.</p>
+<p>The rollback was swallowed after the persistence call had captured its
+return status, so <code>save</code> returned <code>true</code> and <code>destroy!</code> did not raise
+although nothing was committed.</p>
+<p><em>Andy Wang</em></p>
+</li>
+<li>
+<p>Honor MySQL <code>algorithm:</code> and <code>lock:</code> options in <code>add_foreign_key</code> and <code>remove_foreign_key</code>.</p>
+<p>The options were silently dropped, even when invalid, including in
+<code>change_table</code> and in <code>remove_reference</code> with <code>foreign_key: true</code>.</p>
+<p><em>Sachin Ujjainkar</em></p>
+</li>
+<li>
+<p>Quote the role name in <code>PostgreSQLAdapter#session_auth=</code>.</p>
+<p>The argument was interpolated into <code>SET SESSION AUTHORIZATION</code> without
+quoting; it is now quoted as an identifier. Pass the role name as it is
+stored: a name that was already wrapped in quotes (<code>'&quot;My Role&quot;'</code>) must now
+be passed bare (<code>&quot;My Role&quot;</code>), and a mixed-case name is no longer folded to
+lower case. Passing <code>&quot;DEFAULT&quot;</code> (any case) still resets the session to the
+connection's default authorization.</p>
+<p><em>Gannon McGibbon</em></p>
+</li>
+<li>
+<p>Fix a deadlock in <code>ConnectionPool#checkout</code> when the pinned connection or
+its lock is replaced concurrently.</p>
+<p>When using transactional tests, the pinned connection is unpinned at the end
+of an example and a new one is pinned at the start of the next. If another
+thread was in <code>checkout</code> during that window, it could lock the old connection
+and then verify the <em>new</em> pinned connection while holding the old one's lock,
+causing an ABBA deadlock with a thread checking out the new connection.</p>
+<p><code>checkout</code> now captures the pinned connection and its lock, and only verifies
+the connection if both are still current after acquiring the locks, retrying
+otherwise.</p>
+<p><em>VANDENBOGAERDE Nicolas</em></p>
+</li>
+<li>
+<p>Add <code>config.active_record.postgresql_adapter_unqualified_extension_names</code>
+to make <code>PostgreSQLAdapter#extensions</code> return extension names only.</p>
+<p>Since Rails 8.0 it can return a schema-qualified name, such as
+<code>&quot;heroku_ext.pgcrypto&quot;</code>. With this option it returns the extension name
+only, such as <code>&quot;pgcrypto&quot;</code>, as an extension has an unqualified name and
+does not belong to a schema.</p>
+<p>The option is enabled by <code>config.load_defaults 8.2</code>.</p>
+<p><em>Yasuo Honda</em></p>
+</li>
+<li>
 <p>Fix <code>parallelize_teardown</code> blocks running against discarded connection pools.</p>
 <p>Since 8.1.4, Active Record discarded every connection pool before the
 application's <code>parallelize_teardown</code> blocks ran, so a block that used the
@@ -277,21 +451,19 @@ not generate its values.</p>
 <p><em>Darron Schall</em></p>
 </li>
 <li>
-<p>Fix explicit <code>nil</code> values being ignored for nullable columns with default functions when <code>partial_inserts = false</code>.</p>
+<p>Fix explicit <code>nil</code> values being ignored for nullable columns with default functions.</p>
 <p>Previously, explicitly setting a nullable column to <code>nil</code> would be ignored and the
 database default function would be used instead.</p>
 <pre class="code ruby"><code class="ruby"><span class='comment'># Schema: nullable column with default function
 </span><span class='id identifier rubyid_t'>t</span>.<span class='id identifier rubyid_timestamp'>timestamp</span> <span class='symbeg'>:</span><span class='id identifier rubyid_perform_at'>perform_at</span><span class='comma'>,</span> <span class='label'>default:</span> <span class='tlambda'>-&gt;</span> <span class='tlambeg'>{</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>CURRENT_TIMESTAMP</span><span class='tstring_end'>&quot;</span></span> }
 
-<span class='kw'>class</span> <span class='const'>Model</span> <span class='op'>&lt;</span> <span class='const'>ApplicationRecord</span>
-  <span class='kw'>self</span>.<span class='id identifier rubyid_partial_inserts'>partial_inserts</span> <span class='op'>=</span> <span class='kw'>false</span>
-<span class='kw'>end</span>
-
 <span class='comment'># Before
 </span><span class='const'>Model</span>.<span class='id identifier rubyid_create!'>create!</span>(<span class='label'>perform_at:</span> <span class='kw'>nil</span>).<span class='id identifier rubyid_perform_at'>perform_at</span> <span class='comment'># =&gt; CURRENT_TIMESTAMP
 </span><span class='comment'># After
 </span><span class='const'>Model</span>.<span class='id identifier rubyid_create!'>create!</span>(<span class='label'>perform_at:</span> <span class='kw'>nil</span>).<span class='id identifier rubyid_perform_at'>perform_at</span> <span class='comment'># =&gt; nil</span></code></pre>
-<p><em>Max Romaniv</em></p>
+<p>This applies with and without partial inserts. Columns that are not
+assigned still get their database default.</p>
+<p><em>Max Romaniv</em>, <em>Andy Wang</em></p>
 </li>
 <li>
 <p>Fix duplicate <code>after_commit</code> callback registration for <code>dependent: :destroy_async</code> in class inheritance.</p>
@@ -443,7 +615,7 @@ loaded records it doesn't write: <code>taggings.create!</code> still stores the
 owner's <code>polymorphic_name</code>.</p>
 <p>When enabled (the default for new applications), these conditions are
 always applied. Otherwise the old behavior is kept with a deprecation
-warning, and in Rails 9.0 they will always be applied.</p>
+warning, and in Rails 8.3 they will always be applied.</p>
 <pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Car</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Base.html" title="ActiveRecord::Base (class)">Base</a></span>
   <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_all_bulbs'>all_bulbs</span><span class='comma'>,</span> <span class='tlambda'>-&gt;</span> <span class='tlambeg'>{</span> <span class='id identifier rubyid_unscope'>unscope</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_where'>where</span>) }<span class='comma'>,</span> <span class='label'>class_name:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Bulb</span><span class='tstring_end'>&quot;</span></span>
 <span class='kw'>end</span>
@@ -567,7 +739,7 @@ association and STI constraints, and return extra rows.</p>
 <p>Deprecate <code>unscope(where: &lt;code&gt;:column&lt;/code&gt;)</code> removing conditions on other tables.</p>
 <p>An unqualified column passed to <code>unscope(where: ...)</code> currently removes
 conditions on every table that has a column of that name, including
-joined and eager loaded tables. In Rails 9.0 it will only remove
+joined and eager loaded tables. In Rails 8.3 it will only remove
 conditions on the relation's own table.</p>
 <pre class="code ruby"><code class="ruby"><span class='const'>Post</span>.<span class='id identifier rubyid_joins'>joins</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span>).<span class='id identifier rubyid_where'>where</span>(<span class='label'>body:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>post</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>comments:</span> { <span class='label'>body:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>test</span><span class='tstring_end'>&quot;</span></span> }).<span class='id identifier rubyid_unscope'>unscope</span>(<span class='label'>where:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_body'>body</span>)
 <span class='comment'># DEPRECATION WARNING: ... also removes conditions on other tables (comments.body) ...</span></code></pre>
@@ -1003,7 +1175,7 @@ updates all of these when it renames the column itself.</p>
 <p>Deprecate <code>config.active_record.raise_on_assign_to_attr_readonly</code>.</p>
 <p>It has been a framework default since version 7.1, and keeping it as
 a configuration flag is preventing further optimization of attribute
-accessors. It will be removed in 9.0.</p>
+accessors. It will be removed in Rails 8.3.</p>
 <p><em>Jean Boussier</em></p>
 </li>
 <li>
@@ -1414,7 +1586,7 @@ serialized query values. Ordering sorts through the same expression.</p>
 <p>The method was added in Rails 6.1 (#39358) as part of the migration path
 toward Rails 7.0's default deduplication of multi-value query methods.
 Deduplication has been applied automatically since Rails 7.0, so
-<code>uniq!</code> no longer has a purpose and will be removed in Rails 9.0.</p>
+<code>uniq!</code> no longer has a purpose and will be removed in Rails 8.3.</p>
 <p><em>Ryuta Kamizono</em></p>
 </li>
 <li>
@@ -2217,12 +2389,12 @@ We should rather raise to let the user know the call is invalid.</p>
 <li>
 <p>Deprecate the <code>schema_order</code> option in PostgreSQL database configurations.</p>
 <p>Use <code>schema_search_path</code> instead. The <code>schema_order</code> alias will be
-removed in Rails 9.0.</p>
+removed in Rails 8.3.</p>
 <p><em>Eileen M. Alayce</em></p>
 </li>
 <li>
 <p>Deprecate the <code>strict</code> option in MySQL database configurations.</p>
-<p>The <code>strict</code> option for MySQL will be removed in Rails 9.0 because it is the default behavior.</p>
+<p>The <code>strict</code> option for MySQL will be removed in Rails 8.3 because it is the default behavior.</p>
 <p>To change the default behavior of <code>strict</code>, use <code>variables: { sql_mode: &quot;...&quot; }</code> to configure <code>sql_mode</code> directly.</p>
 <p><code>strict: false</code> can be replaced with <code>variables: { sql_mode: &quot;&quot; }</code>, and <code>strict: :default</code> can be replaced with <code>variables: { sql_mode: :default }</code>.</p>
 <p><em>Eileen M. Alayce</em></p>

@@ -2336,6 +2336,34 @@ test with a web notifications channel:</p>
     <span class='id identifier rubyid_assert_has_stream_for'>assert_has_stream_for</span> <span class='id identifier rubyid_users'>users</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_john'>john</span>)
   <span class='kw'>end</span>
 <span class='kw'>end</span></code></pre>
+<p>To test what a channel does when a broadcast arrives on one of its streams, such
+as the block given to <code>stream_from</code>, deliver a broadcast to the subscription with
+<code>deliver_broadcast</code>. Here's a chat channel that doesn't relay messages from users
+the current user has blocked:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># app/channels/chat_channel.rb
+</span><span class='kw'>class</span> <span class='const'>ChatChannel</span> <span class='op'>&lt;</span> <span class='const'>ApplicationCable</span><span class='op'>::</span><span class='const'>Channel</span>
+  <span class='kw'>def</span> <span class='id identifier rubyid_subscribed'>subscribed</span>
+    <span class='id identifier rubyid_stream_from'>stream_from</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>chat_</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_params'>params</span>[<span class='symbeg'>:</span><span class='id identifier rubyid_room'>room</span>]<span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>coder:</span> <span class='const'><a href="ActiveSupport.html" title="ActiveSupport (module)">ActiveSupport</a></span><span class='op'>::</span><span class='const'><a href="ActiveSupport/JSON.html" title="ActiveSupport::JSON (module)">JSON</a></span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_message'>message</span><span class='op'>|</span>
+      <span class='id identifier rubyid_transmit'>transmit</span> <span class='id identifier rubyid_message'>message</span> <span class='kw'>unless</span> <span class='id identifier rubyid_current_user'>current_user</span>.<span class='id identifier rubyid_blocked_user_ids'>blocked_user_ids</span>.<span class='id identifier rubyid_include?'>include?</span>(<span class='id identifier rubyid_message'>message</span>[<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>user_id</span><span class='tstring_end'>&quot;</span></span>])
+    <span class='kw'>end</span>
+  <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<pre class="code ruby"><code class="ruby"><span class='comment'># test/channels/chat_channel_test.rb
+</span><span class='id identifier rubyid_require'>require</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>test_helper</span><span class='tstring_end'>&quot;</span></span>
+
+<span class='kw'>class</span> <span class='const'>ChatChannelTest</span> <span class='op'>&lt;</span> <span class='const'><a href="ActionCable.html" title="ActionCable (module)">ActionCable</a></span><span class='op'>::</span><span class='const'><a href="ActionCable/Channel.html" title="ActionCable::Channel (module)">Channel</a></span><span class='op'>::</span><span class='const'><a href="ActionCable/Channel/TestCase.html" title="ActionCable::Channel::TestCase (class)">TestCase</a></span>
+  <span class='id identifier rubyid_test'>test</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>doesn&#39;t relay messages from blocked users</span><span class='tstring_end'>&quot;</span></span> <span class='kw'>do</span>
+    <span class='id identifier rubyid_stub_connection'>stub_connection</span> <span class='label'>current_user:</span> <span class='id identifier rubyid_users'>users</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_john'>john</span>)
+    <span class='id identifier rubyid_subscribe'>subscribe</span> <span class='label'>room:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>15</span><span class='tstring_end'>&quot;</span></span>
+
+    <span class='id identifier rubyid_deliver_broadcast'>deliver_broadcast</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>chat_15</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> { <span class='label'>text:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Hi!</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>user_id:</span> <span class='id identifier rubyid_users'>users</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_jane'>jane</span>).<span class='id identifier rubyid_id'>id</span> }
+    <span class='id identifier rubyid_deliver_broadcast'>deliver_broadcast</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>chat_15</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> { <span class='label'>text:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Buy now!</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>user_id:</span> <span class='id identifier rubyid_users'>users</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_spammer'>spammer</span>).<span class='id identifier rubyid_id'>id</span> }
+
+    <span class='id identifier rubyid_assert_equal'>assert_equal</span> [{ <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>text</span><span class='tstring_end'>&quot;</span></span> <span class='op'>=&gt;</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Hi!</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>user_id</span><span class='tstring_end'>&quot;</span></span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_users'>users</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_jane'>jane</span>).<span class='id identifier rubyid_id'>id</span> }]<span class='comma'>,</span> <span class='id identifier rubyid_transmissions'>transmissions</span>
+  <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<p>The message goes through the same handler as a real broadcast, but isn't
+broadcast, so assertions like <code>assert_broadcasts</code> don't see it.</p>
 <p>See the API documentation for
 <a href="https://api.rubyonrails.org/classes/ActionCable/Channel/TestCase.html"><code>ActionCable::Channel::TestCase</code></a>
 for more information.</p>

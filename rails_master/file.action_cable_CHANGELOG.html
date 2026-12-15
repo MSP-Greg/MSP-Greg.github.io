@@ -63,6 +63,148 @@
 <div id='content' class='file'>
 <ul>
 <li>
+<p>Allow replacing the WebSocket server and the executor of Action Cable.</p>
+<p><code>config.action_cable.websocket_server</code> and <code>config.action_cable.executor</code>
+take a callable that receives <code>ActionCable.server</code> and returns the object to use:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_action_cable'>action_cable</span>.<span class='id identifier rubyid_websocket_server'>websocket_server</span> <span class='op'>=</span> <span class='tlambda'>-&gt;</span>(<span class='id identifier rubyid_server'>server</span>) <span class='tlambeg'>{</span> <span class='const'>MyWebSocketServer</span>.<span class='id identifier rubyid_new'>new</span>(<span class='id identifier rubyid_server'>server</span>) }
+<span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_action_cable'>action_cable</span>.<span class='id identifier rubyid_executor'>executor</span> <span class='op'>=</span> <span class='tlambda'>-&gt;</span>(<span class='id identifier rubyid_server'>server</span>) <span class='tlambeg'>{</span> <span class='const'>MyExecutor</span>.<span class='id identifier rubyid_new'>new</span>(<span class='id identifier rubyid_server'>server</span>) }</code></pre>
+<p><code>ActionCable.server.worker_pool</code> and <code>ActionCable.server.event_loop</code> are deprecated
+in favor of <code>ActionCable.server.websocket_server.worker_pool</code> and <code>.event_loop</code>.</p>
+<p><em>Vladimir Dementyev</em></p>
+</li>
+<li>
+<p>Allow configuring the Redis adapter's connection pool with the <code>pool</code> option.</p>
+<p>By default, the pool holds up to 5 connections, and a broadcast waits up to
+5 seconds for one of them.</p>
+<pre class="code yaml"><code class="yaml">production:
+  adapter: redis
+  url: &lt;%= ENV[&quot;REDIS_URL&quot;] %&gt;
+  pool:
+    size: 10
+    timeout: 5
+</code></pre>
+<p><em>Chris Oliver</em></p>
+</li>
+<li>
+<p>Stop a channel's streams and periodic timers even when its <code>unsubscribed</code>
+callback raises.</p>
+<p>When the connection closes, such an exception no longer keeps its other
+channels from unsubscribing or <code>disconnect</code> from being called.</p>
+<p><em>Samer Masry</em></p>
+</li>
+<li>
+<p>Add <code>deliver_broadcast</code> to <code>ActionCable::Channel::TestCase</code> to test what a
+channel does when a broadcast arrives on one of its streams.</p>
+<p>The message goes through the handler that <code>stream_from</code> or <code>stream_for</code>
+built, so their block, callback, and coder run, and so does an override of
+the channel's <code>stream_handler</code>. Without a block or callback, the message is
+transmitted to the subscriber:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_subscribe'>subscribe</span> <span class='label'>room:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>15</span><span class='tstring_end'>&quot;</span></span>
+
+<span class='id identifier rubyid_deliver_broadcast'>deliver_broadcast</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>chat_15</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> { <span class='label'>text:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Hi!</span><span class='tstring_end'>&quot;</span></span> }
+
+<span class='id identifier rubyid_assert_equal'>assert_equal</span> [{ <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>text</span><span class='tstring_end'>&quot;</span></span> <span class='op'>=&gt;</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Hi!</span><span class='tstring_end'>&quot;</span></span> }]<span class='comma'>,</span> <span class='id identifier rubyid_transmissions'>transmissions</span></code></pre>
+<p><em>Esteve Castells</em></p>
+</li>
+<li>
+<p>Decode a broadcast once and encode it once per channel identifier, rather
+than once per subscriber, for streams without a callback or coder.</p>
+<p><em>Vladimir Dementyev</em></p>
+</li>
+<li>
+<p>Add a pub/sub channel again for its next subscriber when the adapter
+raised while adding it.</p>
+<p>When a subscription adapter's <code>add_channel</code> raised, for example because its
+database could not be reached, the subscriber stayed registered and the
+channel was never added again. Later streams from that channel were
+confirmed but received no broadcasts until all of its subscribers in the
+process were gone.</p>
+<p><em>Esteve Castells</em></p>
+</li>
+<li>
+<p>Keep the PostgreSQL adapter from starting a listener or confirming a
+subscription once it was shut down.</p>
+<p>A stream that subscribed after <code>ActionCable.server.restart</code>, as on a code
+reload in development, started a listener and a database connection that
+nothing ended, could raise <code>Concurrent::RejectedExecutionError</code> in the main
+thread, and was sent <code>confirm_subscription</code> although nothing listened for
+its broadcasts. Such a subscribe is now ignored.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Keep the Redis adapter from confirming a subscription once it was shut down.</p>
+<p>A stream that subscribed after <code>ActionCable.server.restart</code>, as on a code
+reload in development, to a channel that still had a subscriber was sent
+<code>confirm_subscription</code> although nothing listened for its broadcasts.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Fix <code>ActionCable.server.restart</code> raising <code>Concurrent::RejectedExecutionError</code>
+when the Redis adapter's listener handles a message during the restart.</p>
+<p>The restart, which runs on code reloads in development, now shuts the
+pub/sub adapter down before the executor its listener posts to.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Keep the Redis adapter from starting a listener once it was shut down.</p>
+<p>A stream that subscribed after <code>ActionCable.server.restart</code>, as on a code
+reload in development, started a listener thread and Redis subscriptions
+that nothing ended. Such a subscribe is now ignored.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Fix races in the Redis adapter's listener that lost subscriptions, raised
+<code>NoMethodError</code> on shutdown, or kept a shutdown from returning.</p>
+<p>A channel added or removed while the listener connected could be left
+unsubscribed in Redis, or end the listener. A confirmation added while the
+listener handled an acknowledgement could be lost. A shutdown while the
+listener connected could raise <code>NoMethodError</code> in the main thread, which
+<code>ActionCable.server.restart</code> hits on code reloads in development, and a
+shutdown whose UNSUBSCRIBE raised, or that Redis never answered, raised
+or never returned.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Keep the Redis adapter's listener reconnecting after <code>reconnect_attempts</code>
+are used up.</p>
+<p>The listener used to give up, leaving every channel it had without
+broadcasts until the process restarted. It now keeps retrying, waiting from
+one second up to 30 seconds between attempts with some jitter, and subscribes
+to its channels again once Redis can be reached. While it retries, it logs
+when its wait grows and then every five minutes, and once when it reconnects.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Restore existing Redis subscriptions when a new channel restarts a listener
+whose thread died.</p>
+<p><em>Jay Liu</em></p>
+</li>
+<li>
+<p>Fix Redis adapter confirmations kept across a reconnect being consumed by
+the wrong subscription.</p>
+<p>When the connection dropped, <code>Listener#reset</code> kept every pending subscribe
+confirmation while <code>resubscribe</code> sent only one SUBSCRIBE per channel, so a
+re-added subscription's confirmation could wait forever and a stale
+confirmation could swallow the acknowledgement of a later subscribe.
+Confirmations for channels without subscribers are now dropped when the
+listener resubscribes, and each remaining channel's pending confirmations
+are merged so the single resubscribe acknowledgement runs them all.</p>
+<p><em>Azmi Muwahid</em></p>
+</li>
+<li>
+<p>Add and remove stream subscribers in the order they were requested.</p>
+<p>The async, Redis and PostgreSQL adapters added and removed subscribers on
+the server's thread pool, so a removal could run before the addition it
+followed and leave the subscriber registered. A channel that called
+<code>stream_from</code> and <code>reject</code> in the same <code>subscribed</code> call could keep
+receiving the stream's broadcasts after its rejection.</p>
+<p><em>saddestmartian</em></p>
+</li>
+<li>
+<p>Fix channels that use <code>stream_from</code> sometimes sending <code>confirm_subscription</code> twice.</p>
+<p><em>Sampo Kuokkanen</em></p>
+</li>
+<li>
 <p>Filter parameters from the message logged when a command can't be handled.</p>
 <p>When a channel action raised, the error log included the raw WebSocket message,
 so values hidden by <code>filter_parameters</code> in the action's debug log were written

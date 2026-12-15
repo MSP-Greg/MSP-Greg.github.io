@@ -106,7 +106,7 @@
     </tr>
     <tr class='single'>
       <td id='t2_defined_in' class='box_2'>Defined in:</td>
-      <td class='box_rel'><a class='repo' href='https://github.com/rails/rails/blob/main/actioncable/lib/action_cable/subscription_adapter/postgresql.rb#L79'>actioncable/lib/action_cable/subscription_adapter/postgresql.rb</a>      </td>
+      <td class='box_rel'><a class='repo' href='https://github.com/rails/rails/blob/main/actioncable/lib/action_cable/subscription_adapter/postgresql.rb#L81'>actioncable/lib/action_cable/subscription_adapter/postgresql.rb</a>      </td>
     </tr>
   </tbody>
 </table>
@@ -151,6 +151,11 @@
   <li>
     <span class='summary_signature '>
       <a href="#add_channel-instance_method" title="#add_channel (instance method)">#<strong>add_channel</strong>(channel, on_success)  </a>
+    </span>
+  </li>
+  <li>
+    <span class='summary_signature '>
+      <a href="#add_subscriber-instance_method" title="#add_subscriber (instance method)">#<strong>add_subscriber</strong>(channel, subscriber, on_success)  </a>
     </span>
   </li>
   <li>
@@ -213,11 +218,11 @@
 <div class='tags'>
   
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/actioncable/lib/action_cable/subscription_adapter/postgresql.rb#L80-L90'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/actioncable/lib/action_cable/subscription_adapter/postgresql.rb#L82-L90'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='80' data-end='90'></pre>
+  <pre class='lines_num' data-start='82' data-end='90'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'actioncable/lib/action_cable/subscription_adapter/postgresql.rb', line 80</span></pre>
+<pre><span class='info file'># File 'actioncable/lib/action_cable/subscription_adapter/postgresql.rb', line 82</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span>(<span class='id identifier rubyid_adapter'>adapter</span><span class='comma'>,</span> <span class='id identifier rubyid_executor'>executor</span>)
@@ -225,11 +230,9 @@
 
   <span class='ivar'>@adapter</span> <span class='op'>=</span> <span class='id identifier rubyid_adapter'>adapter</span>
   <span class='ivar'>@queue</span> <span class='op'>=</span> <span class='const'>Queue</span>.<span class='id identifier rubyid_new'>new</span>
-
-  <span class='ivar'>@thread</span> <span class='op'>=</span> <span class='const'>Thread</span>.<span class='id identifier rubyid_new'>new</span> <span class='kw'>do</span>
-    <span class='const'>Thread</span>.<span class='id identifier rubyid_current'>current</span>.<span class='id identifier rubyid_abort_on_exception'>abort_on_exception</span> <span class='op'>=</span> <span class='kw'>true</span>
-    <span class='id identifier rubyid_listen'><a href="#listen-instance_method" title="ActionCable::SubscriptionAdapter::PostgreSQL::Listener#listen (method)">listen</a></span>
-  <span class='kw'>end</span>
+  <span class='ivar'>@lock</span> <span class='op'>=</span> <span class='const'>Mutex</span>.<span class='id identifier rubyid_new'>new</span>
+  <span class='ivar'>@thread</span> <span class='op'>=</span> <span class='kw'>nil</span>
+  <span class='ivar'>@stopping</span> <span class='op'>=</span> <span class='kw'>false</span>
 <span class='kw'>end</span>
 </pre>
   </div>
@@ -241,15 +244,45 @@
   <h3 class='signature  first'>
     #<strong>add_channel</strong>(channel, on_success)  
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/actioncable/lib/action_cable/subscription_adapter/postgresql.rb#L123-L125'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/actioncable/lib/action_cable/subscription_adapter/postgresql.rb#L135-L146'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='123' data-end='125'></pre>
+  <pre class='lines_num' data-start='135' data-end='146'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'actioncable/lib/action_cable/subscription_adapter/postgresql.rb', line 123</span></pre>
+<pre><span class='info file'># File 'actioncable/lib/action_cable/subscription_adapter/postgresql.rb', line 135</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_add_channel'>add_channel</span>(<span class='id identifier rubyid_channel'>channel</span><span class='comma'>,</span> <span class='id identifier rubyid_on_success'>on_success</span>)
-  <span class='ivar'>@queue</span>.<span class='id identifier rubyid_push'>push</span>([<span class='symbeg'>:</span><span class='id identifier rubyid_listen'><a href="#listen-instance_method" title="ActionCable::SubscriptionAdapter::PostgreSQL::Listener#listen (method)">listen</a></span><span class='comma'>,</span> <span class='id identifier rubyid_channel'>channel</span><span class='comma'>,</span> <span class='id identifier rubyid_on_success'>on_success</span>])
+  <span class='ivar'>@lock</span>.<span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
+    <span class='comment'># Once shut down, the listener isn&#39;t started again.
+</span>    <span class='kw'>return</span> <span class='kw'>if</span> <span class='ivar'>@stopping</span>
+
+    <span class='ivar'>@thread</span> <span class='op'>||=</span> <span class='const'>Thread</span>.<span class='id identifier rubyid_new'><a href="#new-class_method" title="ActionCable::SubscriptionAdapter::PostgreSQL::Listener.new (method)">new</a></span> <span class='kw'>do</span>
+      <span class='const'>Thread</span>.<span class='id identifier rubyid_current'>current</span>.<span class='id identifier rubyid_abort_on_exception'>abort_on_exception</span> <span class='op'>=</span> <span class='kw'>true</span>
+      <span class='id identifier rubyid_listen'><a href="#listen-instance_method" title="ActionCable::SubscriptionAdapter::PostgreSQL::Listener#listen (method)">listen</a></span>
+    <span class='kw'>end</span>
+    <span class='ivar'>@queue</span>.<span class='id identifier rubyid_push'>push</span>([<span class='symbeg'>:</span><span class='id identifier rubyid_listen'><a href="#listen-instance_method" title="ActionCable::SubscriptionAdapter::PostgreSQL::Listener#listen (method)">listen</a></span><span class='comma'>,</span> <span class='id identifier rubyid_channel'>channel</span><span class='comma'>,</span> <span class='id identifier rubyid_on_success'>on_success</span>])
+  <span class='kw'>end</span>
+<span class='kw'>end</span>
+</pre>
+  </div>
+</div>
+</section>
+
+<section class='method_details' id="add_subscriber-instance_method">
+  <h3 class='signature '>
+    #<strong>add_subscriber</strong>(channel, subscriber, on_success)  
+  </h3>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/actioncable/lib/action_cable/subscription_adapter/postgresql.rb#L129-L133'>GitHub</a>&#8202;]</span>
+<div class='source_code h'>
+  <pre class='lines_num' data-start='129' data-end='133'></pre>
+  <div class='lines_code'>
+<pre><span class='info file'># File 'actioncable/lib/action_cable/subscription_adapter/postgresql.rb', line 129</span></pre>
+<pre class='code ruby'>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_add_subscriber'>add_subscriber</span>(<span class='id identifier rubyid_channel'>channel</span><span class='comma'>,</span> <span class='id identifier rubyid_subscriber'>subscriber</span><span class='comma'>,</span> <span class='id identifier rubyid_on_success'>on_success</span>)
+  <span class='comment'># Once shut down, nothing listens, so a subscriber added to a channel
+</span>  <span class='comment'># that still has one is not confirmed either.
+</span>  <span class='kw'>super</span>(<span class='id identifier rubyid_channel'>channel</span><span class='comma'>,</span> <span class='id identifier rubyid_subscriber'>subscriber</span><span class='comma'>,</span> <span class='id identifier rubyid_on_success'>on_success</span> <span class='op'>&amp;&amp;</span> <span class='tlambda'>-&gt;</span> <span class='tlambeg'>{</span> <span class='id identifier rubyid_on_success'>on_success</span>.<span class='id identifier rubyid_call'>call</span> <span class='kw'>unless</span> <span class='ivar'>@stopping</span> })
 <span class='kw'>end</span>
 </pre>
   </div>
@@ -301,15 +334,19 @@
   <h3 class='signature '>
     #<strong>remove_channel</strong>(channel)  
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/actioncable/lib/action_cable/subscription_adapter/postgresql.rb#L127-L129'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/actioncable/lib/action_cable/subscription_adapter/postgresql.rb#L148-L154'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='127' data-end='129'></pre>
+  <pre class='lines_num' data-start='148' data-end='154'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'actioncable/lib/action_cable/subscription_adapter/postgresql.rb', line 127</span></pre>
+<pre><span class='info file'># File 'actioncable/lib/action_cable/subscription_adapter/postgresql.rb', line 148</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_remove_channel'>remove_channel</span>(<span class='id identifier rubyid_channel'>channel</span>)
-  <span class='ivar'>@queue</span>.<span class='id identifier rubyid_push'>push</span>([<span class='symbeg'>:</span><span class='id identifier rubyid_unlisten'>unlisten</span><span class='comma'>,</span> <span class='id identifier rubyid_channel'>channel</span>])
+  <span class='ivar'>@lock</span>.<span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
+    <span class='kw'>return</span> <span class='kw'>if</span> <span class='ivar'>@stopping</span>
+
+    <span class='ivar'>@queue</span>.<span class='id identifier rubyid_push'>push</span>([<span class='symbeg'>:</span><span class='id identifier rubyid_unlisten'>unlisten</span><span class='comma'>,</span> <span class='id identifier rubyid_channel'>channel</span>])
+  <span class='kw'>end</span>
 <span class='kw'>end</span>
 </pre>
   </div>
@@ -320,16 +357,22 @@
   <h3 class='signature '>
     #<strong>shutdown</strong>  
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/actioncable/lib/action_cable/subscription_adapter/postgresql.rb#L118-L121'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/actioncable/lib/action_cable/subscription_adapter/postgresql.rb#L118-L127'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='118' data-end='121'></pre>
+  <pre class='lines_num' data-start='118' data-end='127'></pre>
   <div class='lines_code'>
 <pre><span class='info file'># File 'actioncable/lib/action_cable/subscription_adapter/postgresql.rb', line 118</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_shutdown'>shutdown</span>
+  <span class='id identifier rubyid_thread'>thread</span> <span class='op'>=</span> <span class='ivar'>@lock</span>.<span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
+    <span class='ivar'>@stopping</span> <span class='op'>=</span> <span class='kw'>true</span>
+    <span class='ivar'>@thread</span>
+  <span class='kw'>end</span>
+  <span class='kw'>return</span> <span class='kw'>unless</span> <span class='id identifier rubyid_thread'>thread</span>
+
   <span class='ivar'>@queue</span>.<span class='id identifier rubyid_push'>push</span>([<span class='symbeg'>:</span><span class='id identifier rubyid_shutdown'>shutdown</span>])
-  <span class='const'>Thread</span>.<span class='id identifier rubyid_pass'>pass</span> <span class='kw'>while</span> <span class='ivar'>@thread</span>.<span class='id identifier rubyid_alive?'>alive?</span>
+  <span class='const'>Thread</span>.<span class='id identifier rubyid_pass'>pass</span> <span class='kw'>while</span> <span class='id identifier rubyid_thread'>thread</span>.<span class='id identifier rubyid_alive?'>alive?</span>
 <span class='kw'>end</span>
 </pre>
   </div>

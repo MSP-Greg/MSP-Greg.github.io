@@ -102,7 +102,7 @@
     </tr>
     <tr class='single'>
       <td id='t2_defined_in' class='box_2'>Defined in:</td>
-      <td class='box_rel'><a class='repo' href='https://github.com/rails/rails/blob/main/activerecord/lib/active_record/connection_adapters/abstract/transaction.rb#L498'>activerecord/lib/active_record/connection_adapters/abstract/transaction.rb</a>      </td>
+      <td class='box_rel'><a class='repo' href='https://github.com/rails/rails/blob/main/activerecord/lib/active_record/connection_adapters/abstract/transaction.rb#L502'>activerecord/lib/active_record/connection_adapters/abstract/transaction.rb</a>      </td>
     </tr>
   </tbody>
 </table>
@@ -163,6 +163,7 @@
     </tr>
     <tr>
       <td colspan='2'>
+        <a class='i_m ro nodoc' href="Transaction.html#restoring%3F-instance_method" title="ActiveRecord::ConnectionAdapters::Transaction#restoring? (method)">#restoring?</a>,
         <a class='i_m ro nodoc' href="Transaction.html#savepoint_name-instance_method" title="ActiveRecord::ConnectionAdapters::Transaction#savepoint_name (method)">#savepoint_name</a>,
         <a class='i_m ro nodoc' href="Transaction.html#state-instance_method" title="ActiveRecord::ConnectionAdapters::Transaction#state (method)">#state</a>,
         <a class='i_m ro nodoc' href="Transaction.html#user_transaction-instance_method" title="ActiveRecord::ConnectionAdapters::Transaction#user_transaction (method)">#user_transaction</a>
@@ -233,17 +234,17 @@
   <h3 class='signature  first'>
     #<strong>commit</strong>  
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activerecord/lib/active_record/connection_adapters/abstract/transaction.rb#L536-L543'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activerecord/lib/active_record/connection_adapters/abstract/transaction.rb#L549-L556'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='536' data-end='543'></pre>
+  <pre class='lines_num' data-start='549' data-end='556'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'activerecord/lib/active_record/connection_adapters/abstract/transaction.rb', line 536</span></pre>
+<pre><span class='info file'># File 'activerecord/lib/active_record/connection_adapters/abstract/transaction.rb', line 549</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_commit'>commit</span>
-  <span class='kw'>if</span> <span class='id identifier rubyid_materialized?'>materialized?</span>
+  <span class='kw'>if</span> <span class='id identifier rubyid_materialized?'>materialized?</span> <span class='op'>||</span> <span class='ivar'>@begin_sent</span>
     <span class='id identifier rubyid_connection'>connection</span>.<span class='id identifier rubyid_commit_db_transaction'>commit_db_transaction</span>
-    <span class='id identifier rubyid_connection'>connection</span>.<span class='id identifier rubyid_reset_isolation_level'>reset_isolation_level</span> <span class='kw'>if</span> <span class='id identifier rubyid_isolation_level'>isolation_level</span>
+    <span class='id identifier rubyid_connection'>connection</span>.<span class='id identifier rubyid_reset_isolation_level'>reset_isolation_level</span> <span class='kw'>if</span> <span class='id identifier rubyid_isolation_level'>isolation_level</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_materialized?'>materialized?</span>
   <span class='kw'>end</span>
   <span class='ivar'>@state</span>.<span class='id identifier rubyid_full_commit!'>full_commit!</span>
   <span class='ivar'>@instrumenter</span>.<span class='id identifier rubyid_finish'>finish</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_commit'>commit</span>) <span class='kw'>if</span> <span class='id identifier rubyid_materialized?'>materialized?</span>
@@ -257,22 +258,31 @@
   <h3 class='signature '>
     #<strong>materialize!</strong>  
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activerecord/lib/active_record/connection_adapters/abstract/transaction.rb#L499-L511'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activerecord/lib/active_record/connection_adapters/abstract/transaction.rb#L503-L524'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='499' data-end='511'></pre>
+  <pre class='lines_num' data-start='503' data-end='524'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'activerecord/lib/active_record/connection_adapters/abstract/transaction.rb', line 499</span></pre>
+<pre><span class='info file'># File 'activerecord/lib/active_record/connection_adapters/abstract/transaction.rb', line 503</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_materialize!'>materialize!</span>
-  <span class='kw'>if</span> <span class='id identifier rubyid_joinable?'>joinable?</span>
-    <span class='kw'>if</span> <span class='id identifier rubyid_isolation_level'>isolation_level</span>
-      <span class='id identifier rubyid_connection'>connection</span>.<span class='id identifier rubyid_begin_isolated_db_transaction'>begin_isolated_db_transaction</span>(<span class='id identifier rubyid_isolation_level'>isolation_level</span>)
+  <span class='comment'># An interrupt can arrive after the server got the BEGIN and before
+</span>  <span class='comment'># we mark the transaction materialized: roll it back all the same.
+</span>  <span class='ivar'>@begin_sent</span> <span class='op'>=</span> <span class='kw'>true</span>
+  <span class='kw'>begin</span>
+    <span class='kw'>if</span> <span class='id identifier rubyid_joinable?'>joinable?</span>
+      <span class='kw'>if</span> <span class='id identifier rubyid_isolation_level'>isolation_level</span>
+        <span class='id identifier rubyid_connection'>connection</span>.<span class='id identifier rubyid_begin_isolated_db_transaction'>begin_isolated_db_transaction</span>(<span class='id identifier rubyid_isolation_level'>isolation_level</span>)
+      <span class='kw'>else</span>
+        <span class='id identifier rubyid_connection'>connection</span>.<span class='id identifier rubyid_begin_db_transaction'>begin_db_transaction</span>
+      <span class='kw'>end</span>
     <span class='kw'>else</span>
-      <span class='id identifier rubyid_connection'>connection</span>.<span class='id identifier rubyid_begin_db_transaction'>begin_db_transaction</span>
+      <span class='id identifier rubyid_connection'>connection</span>.<span class='id identifier rubyid_begin_deferred_transaction'>begin_deferred_transaction</span>(<span class='id identifier rubyid_isolation_level'>isolation_level</span>)
     <span class='kw'>end</span>
-  <span class='kw'>else</span>
-    <span class='id identifier rubyid_connection'>connection</span>.<span class='id identifier rubyid_begin_deferred_transaction'>begin_deferred_transaction</span>(<span class='id identifier rubyid_isolation_level'>isolation_level</span>)
+  <span class='kw'>rescue</span>
+    <span class='comment'># The BEGIN failed, so the server has no transaction.
+</span>    <span class='ivar'>@begin_sent</span> <span class='op'>=</span> <span class='kw'>false</span>
+    <span class='id identifier rubyid_raise'>raise</span>
   <span class='kw'>end</span>
 
   <span class='kw'>super</span>
@@ -286,11 +296,11 @@
   <h3 class='signature '>
     #<strong>restart</strong>  
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activerecord/lib/active_record/connection_adapters/abstract/transaction.rb#L513-L525'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activerecord/lib/active_record/connection_adapters/abstract/transaction.rb#L526-L538'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='513' data-end='525'></pre>
+  <pre class='lines_num' data-start='526' data-end='538'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'activerecord/lib/active_record/connection_adapters/abstract/transaction.rb', line 513</span></pre>
+<pre><span class='info file'># File 'activerecord/lib/active_record/connection_adapters/abstract/transaction.rb', line 526</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_restart'>restart</span>
@@ -315,17 +325,17 @@
   <h3 class='signature '>
     #<strong>rollback</strong>  
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activerecord/lib/active_record/connection_adapters/abstract/transaction.rb#L527-L534'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/rails/rails/blob/main/activerecord/lib/active_record/connection_adapters/abstract/transaction.rb#L540-L547'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='527' data-end='534'></pre>
+  <pre class='lines_num' data-start='540' data-end='547'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'activerecord/lib/active_record/connection_adapters/abstract/transaction.rb', line 527</span></pre>
+<pre><span class='info file'># File 'activerecord/lib/active_record/connection_adapters/abstract/transaction.rb', line 540</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_rollback'>rollback</span>
-  <span class='kw'>if</span> <span class='id identifier rubyid_materialized?'>materialized?</span>
+  <span class='kw'>if</span> <span class='id identifier rubyid_materialized?'>materialized?</span> <span class='op'>||</span> <span class='ivar'>@begin_sent</span>
     <span class='id identifier rubyid_connection'>connection</span>.<span class='id identifier rubyid_rollback_db_transaction'>rollback_db_transaction</span> <span class='kw'>unless</span> <span class='ivar'>@state</span>.<span class='id identifier rubyid_invalidated?'>invalidated?</span>
-    <span class='id identifier rubyid_connection'>connection</span>.<span class='id identifier rubyid_reset_isolation_level'>reset_isolation_level</span> <span class='kw'>if</span> <span class='id identifier rubyid_isolation_level'>isolation_level</span>
+    <span class='id identifier rubyid_connection'>connection</span>.<span class='id identifier rubyid_reset_isolation_level'>reset_isolation_level</span> <span class='kw'>if</span> <span class='id identifier rubyid_isolation_level'>isolation_level</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_materialized?'>materialized?</span>
   <span class='kw'>end</span>
   <span class='ivar'>@state</span>.<span class='id identifier rubyid_full_rollback!'>full_rollback!</span>
   <span class='ivar'>@instrumenter</span>.<span class='id identifier rubyid_finish'>finish</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_rollback'>rollback</span>) <span class='kw'>if</span> <span class='id identifier rubyid_materialized?'>materialized?</span>
