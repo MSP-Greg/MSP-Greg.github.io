@@ -162,7 +162,7 @@ It's not very easy to define <em>simple</em>, but we try to explain it with a fe
 <span class='kw'>end</span></code></pre>
 <p>It's clear having type aliases makes sense.</p>
 <h4 id="_Constant_type_assertions">📣 Constant type assertions</h4>
-<p>We also have <code>assert_const_type</code> method, to test the type of constant is correct with respect to RBS type definition.</p>
+<p>Use <code>assert_const_type</code> to test that a constant matches its RBS definition.</p>
 <pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>FloatConstantTest</span> <span class='op'>&lt;</span> <span class='const'>Test</span><span class='op'>::</span><span class='const'>Unit</span><span class='op'>::</span><span class='const'>TestCase</span>
   <span class='id identifier rubyid_include'>include</span> <span class='const'>TypeAssertions</span>
 
@@ -172,12 +172,37 @@ It's not very easy to define <em>simple</em>, but we try to explain it with a fe
 <span class='kw'>end</span></code></pre>
 <p>It confirms:</p>
 <ol>
-<li>The type of constant <code>Float::INFINITY</code> is <code>Float</code></li>
-<li>The type of constant <code>Float::INFINITY</code> is correct with respect to RBS definition</li>
+<li>The constant <code>Float::INFINITY</code> is a <code>Float</code> at runtime.</li>
+<li>The type matches its RBS definition.</li>
 </ol>
-<p>We don't have any strong recommendation about where the constants test should be written in.
-The <code>FloatConstantTest</code> example defines a test case only for the constant tests.
-You may write the tests inside <code>FloatInstanceTest</code> or <code>FloatSingletonTest</code>.</p>
+<p>When testing class and exception constants, assert that their type is <code>&quot;Class&quot;</code>:</p>
+<ul>
+<li><strong>Good:</strong> <code>assert_const_type &quot;Class&quot;, &quot;StringScanner::Error&quot;</code></li>
+<li><strong>Bad:</strong> <code>assert_const_type &quot;singleton(::StringScanner::Error)&quot;, &quot;StringScanner::Error&quot;</code></li>
+</ul>
+<p>You can place constant tests inside existing <code>*SingletonTest</code> or <code>*InstanceTest</code> classes, or define a <code>*ConstantTest</code> class.</p>
+<h4 id="_Write_Type_Tests_Not_Behavior_Tests">📣 Write Type Tests, Not Behavior Tests</h4>
+<p>Stdlib tests verify that RBS signatures match runtime method types. Do not test Ruby implementation behavior.</p>
+<ul>
+<li><strong>Use <code>assert_send_type</code> and <code>assert_const_type</code></strong>: Verify arguments, return values, and constants through type assertions.</li>
+<li>
+<strong>Skip behavior assertions</strong>: Drop <code>assert_equal</code>, <code>assert_instance_of</code>, and <code>assert</code> for return values, superclasses, and constant contents:
+<ul>
+<li><strong>Bad:</strong> <code>assert_equal StandardError, StringScanner::Error.superclass</code></li>
+<li><strong>Bad:</strong> <code>assert_equal &quot;A&quot;, Random::Formatter::ALPHANUMERIC.first</code></li>
+<li><strong>Good:</strong> <code>assert_const_type &quot;Array[String]&quot;, &quot;Random::Formatter::ALPHANUMERIC&quot;</code>
+Reserve <code>assert_equal</code> and <code>assert</code> for test setup.</li>
+</ul>
+</li>
+<li><strong>Ignore untestable behavior</strong>: If a method behavior has no corresponding type check (such as <code>Singleton.instance</code> object identity), test only the method signature and return type.</li>
+</ul>
+<h4 id="_Extending_Existing_Tests">📣 Extending Existing Tests</h4>
+<p>When updating existing library tests:</p>
+<ol>
+<li><strong>Check existing tests first</strong>: Open <code>test/stdlib/&lt;Library&gt;_test.rb</code>.</li>
+<li><strong>Add to existing test classes</strong>: Put new tests in <code>*InstanceTest</code>, <code>*SingletonTest</code>, or <code>*ConstantTest</code>. Do not create duplicate test classes.</li>
+<li><strong>Preserve existing coverage</strong>: Keep existing test cases intact.</li>
+</ol>
 <h3 id="Running_tests">Running tests</h3>
 <p>You can run the test with:</p>
 <pre class="code console"><code class="console">$ bundle exec rake stdlib_test                # Run all tests

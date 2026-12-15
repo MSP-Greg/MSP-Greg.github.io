@@ -140,7 +140,10 @@ list[Integer]                # Type alias can be generic
 <p>Class singleton type denotes <em>the type of a singleton object of a class</em>.</p>
 <pre class="code rubys"><code class="rubys">singleton(String)
 singleton(::Hash)            # Class singleton type
-singleton(Array)[String]     # Class singleton type with type application
+</code></pre>
+<p>A class singleton type is not generic, even if the class is generic. <code>singleton(::Hash)</code> is the type of <code>Hash</code> itself, and its <code>new</code> is a generic method that returns <code>Hash[K, V]</code>.</p>
+<p>A class singleton type can take a type argument, which is the type of the instance that <code>new</code> returns. This is a special singleton type: <code>singleton(Array)[Array[String]]</code> is <code>singleton(Array)</code> where <code>new</code> returns <code>Array[String]</code>.</p>
+<pre class="code rubys"><code class="rubys">singleton(Array)[Array[String]]    # `singleton(Array)` where `new` returns `Array[String]`
 </code></pre>
 <h3 id="Literal_type">Literal type</h3>
 <p>Literal type denotes <em>a type with only one value of the literal</em>.</p>
@@ -264,9 +267,9 @@ end
 <pre class="code rubys"><code class="rubys">class Foo
   attr_reader parent: class
 
-  def foo: () -&gt; instance # behaves like `self` in this context
+  def foo: () -&gt; instance # the instance type of `Foo`; similar to `self` here, but `instance` is fixed to `Foo` while `self` follows the receiver
 
-  def self?.bar: () -&gt; instance # behaves like `class` for `def self.bar()` and `self` for `def bar()`
+  def self?.bar: () -&gt; instance # the instance type for both `def self.bar()` and `def bar()`; only `self` depends on the method kind
 
   @@foos: Array[instance]
 
@@ -525,8 +528,9 @@ _class-alias-decl_ ::= `class` _class-name_ `=` _class-name_
 
 _module-alias-decl_ ::= `module` _module-name_ `=` _module-name_
 
-_module-self-types_ ::= _class-name_ _type-arguments_ `,` _module-self-types_            (Class instance)
-                      | _interface-name_ _type-arguments_ `,` _module-self-types_        (Interface)
+_module-self-types_ ::= _class-name_ _type-arguments_ `,` _module-self-types_                     (Class instance)
+                      | _interface-name_ _type-arguments_ `,` _module-self-types_                 (Interface)
+                      | `singleton(` _class-name_ `)` `,` _module-self-types_                     (Class singleton)
 
 _interface-decl_ ::= `interface` _interface-name_ _module-type-parameters_ _interface-members_ `end`
 
@@ -562,6 +566,21 @@ module Enumerable[A, B] : _Each[A, B]
 end
 </code></pre>
 <p>The <code>Enumerable</code> module above requires <code>each</code> method for enumerating objects.</p>
+<p>The self type can be a class singleton type, which declares that the module is <code>extend</code>ed to the class (or its subclasses).</p>
+<pre class="code rubys"><code class="rubys">class Model
+  def self.find: (Integer) -&gt; instance
+end
+
+module ClassMethods : singleton(Model)
+  def find_or_raise: (Integer) -&gt; Model   # Can call `find` of `singleton(Model)`
+end
+
+class User &lt; Model
+  extend ClassMethods
+end
+</code></pre>
+<p>The class singleton self type cannot have type arguments, like <code>singleton(Model)[Model]</code>.</p>
+<p>In the module, <code>instance</code> and <code>class</code> in the methods of a class self type, <code>C</code> or <code>singleton(C)</code>, are the instance type and the singleton type of the class: <code>find</code> returns <code>Model</code> in <code>ClassMethods</code>. The type arguments of a generic class are <code>untyped</code>.</p>
 <ul>
 <li>Self type arguments and generic class bounds are not <em>classish-context</em> nor <em>self-context</em></li>
 </ul>
