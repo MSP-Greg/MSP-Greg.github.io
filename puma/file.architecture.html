@@ -63,15 +63,28 @@
 <div id='content' class='file'>
 <h1 id="Architecture">Architecture</h1>
 <h2 id="Overview">Overview</h2>
-<p><img src="images/puma-general-arch.png" alt="https://bit.ly/2iJuFky" /></p>
-<p><a href="Puma.html" title="Puma (module)"><code>Puma</code></a> is a threaded Ruby HTTP application server processing requests across a TCP
+<pre class="code mermaid"><code class="mermaid">flowchart LR
+  Client[Client] --&gt;|Connect| Socket[Socket]
+  Socket -.-&gt;|Listen| W1
+  Socket -.-&gt;|Listen| W2
+  subgraph Puma[Puma]
+    Runner[Master / Runner]
+    subgraph W1[Worker 1]
+      T1[Thread] ~~~ T2[Thread]
+    end
+    subgraph W2[Worker 2]
+      T3[Thread] ~~~ T4[Thread]
+    end
+  end
+</code></pre>
+<p>Puma is a threaded Ruby HTTP application server processing requests across a TCP
 and/or UNIX socket.</p>
-<p><a href="Puma.html" title="Puma (module)"><code>Puma</code></a> processes (there can be one or many) accept connections from the socket and
+<p>Puma processes (there can be one or many) accept connections from the socket and
 put them in the backlog, where an available thread will pick them up (in the
 <a href="Puma/ThreadPool.html"><code>ThreadPool</code></a> class). Connections that are still
 waiting for request data are buffered by the reactor (in the
 <a href="Puma/Reactor.html"><code>Reactor</code></a> class) so they don't tie up a thread.</p>
-<p><a href="Puma.html" title="Puma (module)"><code>Puma</code></a> works in two main modes: cluster and single. In single mode, only one <a href="Puma.html" title="Puma (module)"><code>Puma</code></a>
+<p>Puma works in two main modes: cluster and single. In single mode, only one Puma
 process boots. In cluster mode, a <code>master</code> process is booted, which prepares
 (and may boot) the application and then uses the <code>fork()</code> system call to create
 one or more <em>workers</em>. The workers all listen to the same socket. The <code>master</code>
@@ -82,9 +95,24 @@ workers.</p>
 <a href="Puma/ThreadPool.html"><code>ThreadPool</code></a> are just <em>threads</em>. See
 <a href="file.GLOSSARY.html">GLOSSARY.md</a> for the terms used throughout these docs.</p>
 <h2 id="How_Requests_Work">How Requests Work</h2>
-<p><img src="images/puma-connection-flow.png" alt="https://bit.ly/2zwzhEK" /></p>
+<pre class="code mermaid"><code class="mermaid">flowchart LR
+  subgraph Socket[Socket]
+    Backlog[&quot;Backlog&lt;br/&gt;Unaccepted&quot;]
+  end
+  subgraph Worker[Worker]
+    Reactor[&quot;Reactor&lt;br/&gt;Accepted&quot;]
+    Todo[&quot;Todo Queue&lt;br/&gt;Bytes Read&quot;]
+    subgraph Pool[Thread Pool]
+      Idle[&quot;Idle Thread&quot;]
+      Busy[&quot;Active Thread&lt;br/&gt;Rack App&quot;]
+    end
+    Reactor -.-&gt; Todo
+    Todo -.-&gt; Pool
+  end
+  Backlog -.-&gt;|Accept| Reactor
+</code></pre>
 <ul>
-<li>Upon startup, <a href="Puma.html" title="Puma (module)"><code>Puma</code></a> listens on a TCP or UNIX socket.
+<li>Upon startup, Puma listens on a TCP or UNIX socket.
 <ul>
 <li>The socket backlog is configured with a default of 1024, but the actual
 value is capped by the <code>net.core.somaxconn</code> sysctl value. The socket
@@ -128,10 +156,23 @@ their next request.</li>
 </li>
 </ul>
 <h3 id="queue_requests_"><code>queue_requests</code></h3>
-<p><img src="images/puma-connection-flow-no-reactor.png" alt="https://bit.ly/2zxCJ1Z" /></p>
+<pre class="code mermaid"><code class="mermaid">flowchart LR
+  subgraph Socket[Socket]
+    Backlog[&quot;Backlog&lt;br/&gt;Unaccepted&quot;]
+  end
+  subgraph Worker[Worker — queue_requests: false]
+    Todo[&quot;Todo Queue&lt;br/&gt;Accepted&quot;]
+    subgraph Pool[Thread Pool]
+      T1[&quot;Thread&lt;br/&gt;Read Request&quot;]
+      T2[&quot;Thread&lt;br/&gt;Rack App&quot;]
+    end
+    Todo -.-&gt; Pool
+  end
+  Backlog -.-&gt;|Accept| Todo
+</code></pre>
 <p>The <code>queue_requests</code> option is <code>true</code> by default, enabling the reactor used to
 buffer requests as described above.</p>
-<p>If set to <code>false</code>, no reactor runs. <a href="Puma.html" title="Puma (module)"><code>Puma</code></a> only accepts a connection when a thread
+<p>If set to <code>false</code>, no reactor runs. Puma only accepts a connection when a thread
 is free, and that thread synchronously does any waiting necessary to read the
 HTTP request from the socket.</p>
 <div id='footer'></div>

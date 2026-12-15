@@ -104,7 +104,44 @@ server {
 }</code></pre>
 <p>Bind URLs name a socket type, not an HTTP scheme, so use <code>ssl://</code>. Puma accepts <code>tcp://</code>, <code>unix://</code>, and <code>ssl://</code>; <code>https://</code> is not a valid bind.</p>
 <p><code>verify_mode</code> controls client certificates, not whether HTTPS is on. The default, <code>none</code>, is right for an ordinary HTTPS server. <code>peer</code> and <code>force_peer</code> are for mutual TLS, usually together with <code>ca</code>.</p>
-<p>See <a href="../lib/puma/dsl.rb"><code>Puma::DSL#ssl_bind</code></a> for every option, and <a href="file.binding.html">Binding TCP / Sockets and SSL</a> for self-signed development certificates, cipher suites, and encrypted keys.</p>
+<h2 id="Post_Quantum_TLS">Post-Quantum TLS</h2>
+<p>Most apps do not need to configure post-quantum TLS in Puma:</p>
+<ul>
+<li>If TLS terminates at a reverse proxy, CDN, or load balancer, configure post-quantum key exchange there.</li>
+<li>If TLS terminates in Puma and Puma is linked against <strong>OpenSSL 3.5+</strong>, OpenSSL already includes and prioritizes the hybrid post-quantum group <code>X25519MLKEM768</code> by default, falling back to classical curves for older clients.</li>
+</ul>
+<p>Use the <code>ssl_groups</code> option (MRI/OpenSSL only) only when you need to override OpenSSL's defaults:</p>
+<ul>
+<li>
+<p><strong>Require post-quantum key exchange and reject classical-only clients:</strong></p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_ssl_bind'>ssl_bind</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>0.0.0.0</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>9292</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> {
+  <span class='label'>key:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>path_to_key</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span>
+  <span class='label'>cert:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>path_to_cert</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span>
+  <span class='label'>ssl_groups:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>X25519MLKEM768</span><span class='tstring_end'>&#39;</span></span>
+}</code></pre>
+</li>
+<li>
+<p><strong>Restrict to a specific compliance profile (for example, CNSA 2.0 / FIPS):</strong></p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_ssl_bind'>ssl_bind</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>0.0.0.0</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>9292</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> {
+  <span class='label'>key:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>path_to_key</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span>
+  <span class='label'>cert:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>path_to_cert</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span>
+  <span class='label'>ssl_groups:</span> <span class='qwords'><span class='qwords_beg'>%w[</span><span class='tstring_content'>SecP384r1MLKEM1024</span><span class='words_sep'> </span><span class='tstring_content'>secp384r1</span><span class='tstring_end'>]</span></span>
+}</code></pre>
+</li>
+<li>
+<p><strong>Disable post-quantum key exchange</strong> (for example, if a middlebox or firewall drops the larger ~1.2 KB hybrid handshake):</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_ssl_bind'>ssl_bind</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>0.0.0.0</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>9292</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> {
+  <span class='label'>key:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>path_to_key</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span>
+  <span class='label'>cert:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>path_to_cert</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span>
+  <span class='label'>ssl_groups:</span> <span class='qwords'><span class='qwords_beg'>%w[</span><span class='tstring_content'>X25519</span><span class='words_sep'> </span><span class='tstring_content'>prime256v1</span><span class='tstring_end'>]</span></span>
+}</code></pre>
+</li>
+<li>
+<p><strong>Enable provider-supplied groups</strong> (such as <code>oqsprovider</code> on OpenSSL 3.0–3.4) or use different group lists per listener.</p>
+</li>
+</ul>
+<p><code>ssl_groups</code> accepts either an OpenSSL <code>SSL_CTX_set1_groups_list</code> string or an <code>Array</code> of group names, and raises <code>Puma::MiniSSL::SSLError</code> at boot if any requested group is invalid or unsupported by the linked OpenSSL.</p>
+<p>See <a href="../lib/puma/dsl.rb"><code>Puma::DSL#ssl_bind</code></a> for every option, and <a href="file.binding.html">Binding TCP / Sockets and SSL</a> for self-signed development certificates, cipher suites, key-exchange groups, and encrypted keys.</p>
 <div id='footer'></div>
 </div> <!-- content  -->
 </div> <!-- y_main   -->

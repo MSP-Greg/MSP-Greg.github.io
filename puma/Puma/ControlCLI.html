@@ -163,6 +163,19 @@ value of <code>nil</code> means command cannot be processed via signal</p>
 </ul>
 </div>  <!-- class_method_summary -->
 
+<h2 class='h2_sum' id='instance_attribute_summary'>Instance Attribute Summary</h2>
+<div class='div_sum'>
+<ul class='summary full'>
+  <li>
+    <span class='summary_signature ro priv'>
+      <a href="#data_only_signal%3F-instance_method" title="#data_only_signal? (instance method)">#<strong>data_only_signal?</strong>  &#x21d2; Boolean </a>
+    </span>
+    <span class='note title readonly'>readonly</span>
+    <span class='note title private'>private</span>
+  </li>
+</ul>
+</div>  <!-- instance_attribute_summary -->
+
 <h2 class='h2_sum' id='instance_method_summary'>Instance Method Summary</h2>
 <div class='div_sum'>
 <ul class='summary full'>
@@ -213,9 +226,9 @@ value of <code>nil</code> means command cannot be processed via signal</p>
 <div class='tags'>
   
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/control_cli.rb#L40-L148'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/control_cli.rb#L40-L164'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='40' data-end='148'></pre>
+  <pre class='lines_num' data-start='40' data-end='164'></pre>
   <div class='lines_code'>
 <pre><span class='info file'># File 'lib/puma/control_cli.rb', line 40</span></pre>
 <pre class='code ruby'>
@@ -229,8 +242,10 @@ value of <code>nil</code> means command cannot be processed via signal</p>
   <span class='ivar'>@control_auth_token</span> <span class='op'>=</span> <span class='kw'>nil</span>
   <span class='ivar'>@control_ca_file</span> <span class='op'>=</span> <span class='kw'>nil</span>
   <span class='ivar'>@config_file</span> <span class='op'>=</span> <span class='kw'>nil</span>
+  <span class='ivar'>@config</span> <span class='op'>=</span> <span class='kw'>nil</span>
   <span class='ivar'>@command</span> <span class='op'>=</span> <span class='kw'>nil</span>
   <span class='ivar'>@environment</span> <span class='op'>=</span> <span class='id identifier rubyid_env'>env</span>[<span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>APP_ENV</span><span class='tstring_end'>&#39;</span></span>] <span class='op'>||</span> <span class='id identifier rubyid_env'>env</span>[<span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>RACK_ENV</span><span class='tstring_end'>&#39;</span></span>] <span class='op'>||</span> <span class='id identifier rubyid_env'>env</span>[<span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>RAILS_ENV</span><span class='tstring_end'>&#39;</span></span>]
+  <span class='ivar'>@env</span> <span class='op'>=</span> <span class='id identifier rubyid_env'>env</span>
 
   <span class='ivar'>@stdout</span> <span class='op'>=</span> <span class='id identifier rubyid_stdout'>stdout</span>
   <span class='ivar'>@stderr</span> <span class='op'>=</span> <span class='id identifier rubyid_stderr'>stderr</span>
@@ -312,17 +327,31 @@ value of <code>nil</code> means command cannot be processed via signal</p>
     <span class='kw'>if</span> <span class='ivar'>@config_file</span>
       <span class='comment'># needed because neither `Puma::CLI` or `Puma::Server` are loaded
 </span>      <span class='id identifier rubyid_require_relative'>require_relative</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>../puma</span><span class='tstring_end'>&#39;</span></span>
+      <span class='id identifier rubyid_require_relative'>require_relative</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>cli</span><span class='tstring_end'>&#39;</span></span> <span class='kw'>if</span> <span class='ivar'>@command</span> <span class='op'>==</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>start</span><span class='tstring_end'>&#39;</span></span>
 
       <span class='id identifier rubyid_require_relative'>require_relative</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>configuration</span><span class='tstring_end'>&#39;</span></span>
       <span class='id identifier rubyid_require_relative'>require_relative</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>log_writer</span><span class='tstring_end'>&#39;</span></span>
 
-      <span class='id identifier rubyid_config'>config</span> <span class='op'>=</span> <span class='const'><a href="../Puma.html" title="Puma (module)">Puma</a></span><span class='op'>::</span><span class='const'><a href="Configuration.html" title="Puma::Configuration (class)">Configuration</a></span>.<span class='id identifier rubyid_new'><a href="Configuration.html#new-class_method" title="Puma::Configuration.new (method)">new</a></span>({ <span class='label'>config_files:</span> [<span class='ivar'>@config_file</span>] }<span class='comma'>,</span> {} <span class='comma'>,</span> <span class='id identifier rubyid_env'>env</span>)
-      <span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_clamp'>clamp</span>
+      <span class='id identifier rubyid_user_options'>user_options</span> <span class='op'>=</span> <span class='ivar'>@control_auth_token</span> <span class='op'>?</span> { <span class='label'>control_auth_token:</span> <span class='ivar'>@control_auth_token</span> } <span class='op'>:</span> {}
+      <span class='ivar'>@config</span> <span class='op'>=</span> <span class='const'><a href="../Puma.html" title="Puma (module)">Puma</a></span><span class='op'>::</span><span class='const'><a href="Configuration.html" title="Puma::Configuration (class)">Configuration</a></span>.<span class='id identifier rubyid_new'><a href="Configuration.html#new-class_method" title="Puma::Configuration.new (method)">new</a></span>(<span class='id identifier rubyid_user_options'>user_options</span><span class='comma'>,</span> {}<span class='comma'>,</span> <span class='id identifier rubyid_env'>env</span>) <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_user_config'>user_config</span><span class='comma'>,</span> <span class='id identifier rubyid_file_config'>file_config</span><span class='op'>|</span>
+        <span class='id identifier rubyid_user_config'>user_config</span>.<span class='id identifier rubyid_state_path'>state_path</span> <span class='ivar'>@state</span> <span class='kw'>if</span> <span class='ivar'>@state</span>
+        <span class='id identifier rubyid_user_config'>user_config</span>.<span class='id identifier rubyid_quiet'>quiet</span> <span class='kw'>if</span> <span class='ivar'>@quiet</span>
+        <span class='id identifier rubyid_user_config'>user_config</span>.<span class='id identifier rubyid_pidfile'>pidfile</span> <span class='ivar'>@pidfile</span> <span class='kw'>if</span> <span class='ivar'>@pidfile</span>
+        <span class='kw'>if</span> <span class='ivar'>@control_url</span>
+          <span class='id identifier rubyid_control_options'>control_options</span> <span class='op'>=</span> <span class='ivar'>@control_auth_token</span> <span class='op'>?</span> { <span class='label'>auth_token:</span> <span class='ivar'>@control_auth_token</span> } <span class='op'>:</span> {}
+          <span class='id identifier rubyid_user_config'>user_config</span>.<span class='id identifier rubyid_activate_control_app'>activate_control_app</span> <span class='ivar'>@control_url</span><span class='comma'>,</span> <span class='id identifier rubyid_control_options'>control_options</span>
+        <span class='kw'>end</span>
+        <span class='id identifier rubyid_user_config'>user_config</span>.<span class='id identifier rubyid_environment'>environment</span> <span class='ivar'>@environment</span> <span class='kw'>if</span> <span class='ivar'>@environment</span>
+        <span class='id identifier rubyid_file_config'>file_config</span>.<span class='id identifier rubyid_load'>load</span> <span class='ivar'>@config_file</span>
+      <span class='kw'>end</span>
+      <span class='const'><a href="../Puma.html" title="Puma (module)">Puma</a></span>.<span class='id identifier rubyid_cli_config'><a href="../Puma.html#cli_config-class_method" title="Puma.cli_config (method)">cli_config</a></span> <span class='op'>=</span> <span class='ivar'>@config</span> <span class='kw'>if</span> <span class='kw'>defined?</span>(<span class='const'><a href="../Puma.html" title="Puma (module)">Puma</a></span>.<span class='id identifier rubyid_cli_config'><a href="../Puma.html#cli_config-class_method" title="Puma.cli_config (method)">cli_config</a></span>)
+      <span class='ivar'>@config</span>.<span class='id identifier rubyid_clamp'>clamp</span>
 
-      <span class='ivar'>@state</span>              <span class='op'>||=</span> <span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_options'>options</span>[<span class='symbeg'>:</span><span class='id identifier rubyid_state'>state</span>]
-      <span class='ivar'>@control_url</span>        <span class='op'>||=</span> <span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_options'>options</span>[<span class='symbeg'>:</span><span class='id identifier rubyid_control_url'>control_url</span>]
-      <span class='ivar'>@control_auth_token</span> <span class='op'>||=</span> <span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_options'>options</span>[<span class='symbeg'>:</span><span class='id identifier rubyid_control_auth_token'>control_auth_token</span>]
-      <span class='ivar'>@pidfile</span>            <span class='op'>||=</span> <span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_options'>options</span>[<span class='symbeg'>:</span><span class='id identifier rubyid_pidfile'>pidfile</span>]
+      <span class='ivar'>@state</span>              <span class='op'>||=</span> <span class='ivar'>@config</span>.<span class='id identifier rubyid_options'>options</span>[<span class='symbeg'>:</span><span class='id identifier rubyid_state'>state</span>]
+      <span class='ivar'>@control_data_only</span> <span class='op'>=</span> <span class='ivar'>@config</span>.<span class='id identifier rubyid_options'>options</span>[<span class='symbeg'>:</span><span class='id identifier rubyid_control_data_only'>control_data_only</span>] <span class='kw'>unless</span> <span class='ivar'>@control_url</span>
+      <span class='ivar'>@control_url</span>        <span class='op'>||=</span> <span class='ivar'>@config</span>.<span class='id identifier rubyid_options'>options</span>[<span class='symbeg'>:</span><span class='id identifier rubyid_control_url'>control_url</span>]
+      <span class='ivar'>@control_auth_token</span> <span class='op'>||=</span> <span class='ivar'>@config</span>.<span class='id identifier rubyid_options'>options</span>[<span class='symbeg'>:</span><span class='id identifier rubyid_control_auth_token'>control_auth_token</span>]
+      <span class='ivar'>@pidfile</span>            <span class='op'>||=</span> <span class='ivar'>@config</span>.<span class='id identifier rubyid_options'>options</span>[<span class='symbeg'>:</span><span class='id identifier rubyid_pidfile'>pidfile</span>]
     <span class='kw'>end</span>
   <span class='kw'>end</span>
 <span class='kw'>rescue</span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_e'>e</span>
@@ -334,16 +363,37 @@ value of <code>nil</code> means command cannot be processed via signal</p>
 </div>
 </section>
 
+<h2 class='y_details'>Instance Attribute Details</h2>
+<section class='method_details first' id="data_only_signal?-instance_method">
+  <h3 class='signature ro priv first'>
+    #<strong>data_only_signal?</strong>  &#x21d2; <code>Boolean</code>  <span class="extras">(<span class='readonly'>readonly</span>, <span class='priv'>private</span>)</span>
+  </h3>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/control_cli.rb#L323-L326'>GitHub</a>&#8202;]</span>
+<div class='source_code h'>
+  <pre class='lines_num' data-start='323' data-end='326'></pre>
+  <div class='lines_code'>
+<pre><span class='info file'># File 'lib/puma/control_cli.rb', line 323</span></pre>
+<pre class='code ruby'>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_data_only_signal?'>data_only_signal?</span>
+  <span class='ivar'>@control_data_only</span> <span class='op'>&amp;&amp;</span> <span class='ivar'>@pid</span>.<span class='id identifier rubyid_is_a?'>is_a?</span>(<span class='const'>Integer</span>) <span class='op'>&amp;&amp;</span> <span class='ivar'>@pid</span>.<span class='id identifier rubyid_positive?'>positive?</span> <span class='op'>&amp;&amp;</span>
+    <span class='const'><a href="#CMD_PATH_SIG_MAP-constant" title="Puma::ControlCLI::CMD_PATH_SIG_MAP (constant)">CMD_PATH_SIG_MAP</a></span>[<span class='ivar'>@command</span>]<span class='op'>&amp;.</span><span class='id identifier rubyid_start_with?'>start_with?</span>(<span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>SIG</span><span class='tstring_end'>&#39;</span></span>)
+<span class='kw'>end</span>
+</pre>
+  </div>
+</div>
+</section>
+
 <h2 class='y_details'>Instance Method Details</h2>
 <section class='method_details first' id="message-instance_method">
   <h3 class='signature  first'>
     #<strong>message</strong>(msg)  
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/control_cli.rb#L150-L152'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/control_cli.rb#L166-L168'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='150' data-end='152'></pre>
+  <pre class='lines_num' data-start='166' data-end='168'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'lib/puma/control_cli.rb', line 150</span></pre>
+<pre><span class='info file'># File 'lib/puma/control_cli.rb', line 166</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_message'>message</span>(<span class='id identifier rubyid_msg'>msg</span>)
@@ -358,11 +408,11 @@ value of <code>nil</code> means command cannot be processed via signal</p>
   <h3 class='signature '>
     #<strong>prepare_configuration</strong>  
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/control_cli.rb#L154-L172'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/control_cli.rb#L170-L189'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='154' data-end='172'></pre>
+  <pre class='lines_num' data-start='170' data-end='189'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'lib/puma/control_cli.rb', line 154</span></pre>
+<pre><span class='info file'># File 'lib/puma/control_cli.rb', line 170</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_prepare_configuration'>prepare_configuration</span>
@@ -378,6 +428,7 @@ value of <code>nil</code> means command cannot be processed via signal</p>
 
     <span class='ivar'>@control_url</span> <span class='op'>=</span> <span class='id identifier rubyid_sf'>sf</span>.<span class='id identifier rubyid_control_url'>control_url</span>
     <span class='ivar'>@control_auth_token</span> <span class='op'>=</span> <span class='id identifier rubyid_sf'>sf</span>.<span class='id identifier rubyid_control_auth_token'>control_auth_token</span>
+    <span class='ivar'>@control_data_only</span> <span class='op'>=</span> <span class='id identifier rubyid_sf'>sf</span>.<span class='id identifier rubyid_control_data_only'>control_data_only</span> <span class='op'>==</span> <span class='int'>1</span>
     <span class='ivar'>@pid</span> <span class='op'>=</span> <span class='id identifier rubyid_sf'>sf</span>.<span class='id identifier rubyid_pid'>pid</span>
   <span class='kw'>elsif</span> <span class='ivar'>@pidfile</span>
     <span class='comment'># get pid from pid_file
@@ -393,18 +444,18 @@ value of <code>nil</code> means command cannot be processed via signal</p>
   <h3 class='signature '>
     #<strong>run</strong>  
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/control_cli.rb#L290-L303'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/control_cli.rb#L307-L320'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='290' data-end='303'></pre>
+  <pre class='lines_num' data-start='307' data-end='320'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'lib/puma/control_cli.rb', line 290</span></pre>
+<pre><span class='info file'># File 'lib/puma/control_cli.rb', line 307</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_run'>run</span>
   <span class='kw'>return</span> <span class='id identifier rubyid_start'><a href="#start-instance_method" title="Puma::ControlCLI#start (method)">start</a></span> <span class='kw'>if</span> <span class='ivar'>@command</span> <span class='op'>==</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>start</span><span class='tstring_end'>&#39;</span></span>
   <span class='id identifier rubyid_prepare_configuration'><a href="#prepare_configuration-instance_method" title="Puma::ControlCLI#prepare_configuration (method)">prepare_configuration</a></span>
 
-  <span class='kw'>if</span> <span class='const'><a href="../Puma.html" title="Puma (module)">Puma</a></span>.<span class='id identifier rubyid_windows?'><a href="../Puma.html#windows%3F-class_method" title="Puma.windows? (method)">windows?</a></span> <span class='op'>||</span> <span class='ivar'>@control_url</span> <span class='op'>&amp;&amp;</span> <span class='op'>!</span><span class='const'><a href="#NO_REQ_COMMANDS-constant" title="Puma::ControlCLI::NO_REQ_COMMANDS (constant)">NO_REQ_COMMANDS</a></span>.<span class='id identifier rubyid_include?'>include?</span>(<span class='ivar'>@command</span>)
+  <span class='kw'>if</span> <span class='const'><a href="../Puma.html" title="Puma (module)">Puma</a></span>.<span class='id identifier rubyid_windows?'><a href="../Puma.html#windows%3F-class_method" title="Puma.windows? (method)">windows?</a></span> <span class='op'>||</span> (<span class='ivar'>@control_url</span> <span class='op'>&amp;&amp;</span> <span class='op'>!</span><span class='const'><a href="#NO_REQ_COMMANDS-constant" title="Puma::ControlCLI::NO_REQ_COMMANDS (constant)">NO_REQ_COMMANDS</a></span>.<span class='id identifier rubyid_include?'>include?</span>(<span class='ivar'>@command</span>) <span class='op'>&amp;&amp;</span> <span class='op'>!</span><span class='id identifier rubyid_data_only_signal?'><a href="#data_only_signal%3F-instance_method" title="Puma::ControlCLI#data_only_signal? (method)">data_only_signal?</a></span>)
     <span class='id identifier rubyid_send_request'><a href="#send_request-instance_method" title="Puma::ControlCLI#send_request (method)">send_request</a></span>
   <span class='kw'>else</span>
     <span class='id identifier rubyid_send_signal'><a href="#send_signal-instance_method" title="Puma::ControlCLI#send_signal (method)">send_signal</a></span>
@@ -423,11 +474,11 @@ value of <code>nil</code> means command cannot be processed via signal</p>
   <h3 class='signature '>
     #<strong>send_request</strong>  
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/control_cli.rb#L174-L249'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/control_cli.rb#L191-L266'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='174' data-end='249'></pre>
+  <pre class='lines_num' data-start='191' data-end='266'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'lib/puma/control_cli.rb', line 174</span></pre>
+<pre><span class='info file'># File 'lib/puma/control_cli.rb', line 191</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_send_request'>send_request</span>
@@ -515,11 +566,11 @@ value of <code>nil</code> means command cannot be processed via signal</p>
   <h3 class='signature '>
     #<strong>send_signal</strong>  
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/control_cli.rb#L251-L288'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/control_cli.rb#L268-L305'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='251' data-end='288'></pre>
+  <pre class='lines_num' data-start='268' data-end='305'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'lib/puma/control_cli.rb', line 251</span></pre>
+<pre><span class='info file'># File 'lib/puma/control_cli.rb', line 268</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_send_signal'>send_signal</span>
@@ -569,11 +620,11 @@ value of <code>nil</code> means command cannot be processed via signal</p>
   <h3 class='signature priv'>
     #<strong>start</strong>   <span class="extras">(<span class='priv'>private</span>)</span>
   </h3>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/control_cli.rb#L306-L327'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/puma/puma/blob/main/lib/puma/control_cli.rb#L328-L359'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='306' data-end='327'></pre>
+  <pre class='lines_num' data-start='328' data-end='359'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'lib/puma/control_cli.rb', line 306</span></pre>
+<pre><span class='info file'># File 'lib/puma/control_cli.rb', line 328</span></pre>
 <pre class='code ruby'>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_start'>start</span>
@@ -595,8 +646,18 @@ value of <code>nil</code> means command cannot be processed via signal</p>
 </span>  <span class='id identifier rubyid_puma_cmd'>puma_cmd</span> <span class='op'>=</span> <span class='gvar'>$0</span>.<span class='id identifier rubyid_gsub'>gsub</span>(<span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>pumactl$</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>puma</span><span class='tstring_end'>&#39;</span></span>)
   <span class='gvar'>$0</span> <span class='op'>=</span> <span class='id identifier rubyid_puma_cmd'>puma_cmd</span> <span class='kw'>if</span> <span class='const'>File</span>.<span class='id identifier rubyid_exist?'>exist?</span>(<span class='id identifier rubyid_puma_cmd'>puma_cmd</span>)
 
-  <span class='id identifier rubyid_cli'>cli</span> <span class='op'>=</span> <span class='const'><a href="../Puma.html" title="Puma (module)">Puma</a></span><span class='op'>::</span><span class='const'><a href="CLI.html" title="Puma::CLI (class)">CLI</a></span>.<span class='id identifier rubyid_new'><a href="CLI.html#new-class_method" title="Puma::CLI.new (method)">new</a></span> <span class='id identifier rubyid_run_args'>run_args</span><span class='comma'>,</span> <span class='id identifier rubyid_log_writer'>log_writer</span>
-  <span class='id identifier rubyid_cli'>cli</span>.<span class='id identifier rubyid_run'><a href="#run-instance_method" title="Puma::ControlCLI#run (method)">run</a></span>
+  <span class='kw'>if</span> <span class='ivar'>@config</span>
+    <span class='const'><a href="../Puma.html" title="Puma (module)">Puma</a></span><span class='op'>::</span><span class='const'><a href="Launcher.html" title="Puma::Launcher (class)">Launcher</a></span>.<span class='id identifier rubyid_new'><a href="Launcher.html#new-class_method" title="Puma::Launcher.new (method)">new</a></span>(
+      <span class='ivar'>@config</span><span class='comma'>,</span>
+      <span class='label'>env:</span> <span class='ivar'>@env</span><span class='comma'>,</span>
+      <span class='label'>log_writer:</span> <span class='id identifier rubyid_log_writer'>log_writer</span><span class='comma'>,</span>
+      <span class='label'>events:</span> <span class='ivar'>@config</span>.<span class='id identifier rubyid_events'>events</span><span class='comma'>,</span>
+      <span class='label'>argv:</span> <span class='id identifier rubyid_run_args'>run_args</span>
+    ).<span class='id identifier rubyid_run'><a href="Launcher.html#run-instance_method" title="Puma::Launcher#run (method)">run</a></span>
+  <span class='kw'>else</span>
+    <span class='id identifier rubyid_cli'>cli</span> <span class='op'>=</span> <span class='const'><a href="../Puma.html" title="Puma (module)">Puma</a></span><span class='op'>::</span><span class='const'><a href="CLI.html" title="Puma::CLI (class)">CLI</a></span>.<span class='id identifier rubyid_new'><a href="CLI.html#new-class_method" title="Puma::CLI.new (method)">new</a></span> <span class='id identifier rubyid_run_args'>run_args</span><span class='comma'>,</span> <span class='id identifier rubyid_log_writer'>log_writer</span>
+    <span class='id identifier rubyid_cli'>cli</span>.<span class='id identifier rubyid_run'><a href="#run-instance_method" title="Puma::ControlCLI#run (method)">run</a></span>
+  <span class='kw'>end</span>
 <span class='kw'>end</span>
 </pre>
   </div>

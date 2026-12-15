@@ -122,6 +122,25 @@
 <li>Phased restarts cannot be used to upgrade any gems loaded by the <a href="Puma.html" title="Puma (module)"><code>Puma</code></a> master process, including <code>puma</code> itself, anything in <code>extra_runtime_dependencies</code>, or dependencies thereof. Upgrading other gems is safe.</li>
 <li>If you remove the gems from old releases as part of your deployment strategy, there are additional considerations. Do not put any gems into <code>extra_runtime_dependencies</code> that have native extensions or have dependencies that have native extensions (one common example is <code>puma_worker_killer</code> and its dependency on <code>ffi</code>). Workers will fail on boot during a phased restart. The underlying issue is recorded in <a href="https://github.com/rubygems/rubygems/issues/4004">an issue on the rubygems project</a>. Hot restarts are your only option here if you need these dependencies.</li>
 </ul>
+<h2 id="WebSockets_and_Action_Cable">WebSockets and Action Cable</h2>
+<p>WebSocket servers such as Rails's Action Cable use <a href="Rack.html" title="Rack (module)"><code>Rack</code></a> socket hijacking (<code>rack.hijack</code>) to take ownership of the client socket outside Puma's thread pool. <a href="Puma.html" title="Puma (module)"><code>Puma</code></a> does not track hijacked sockets during graceful shutdown, so existing WebSocket connections close when a server or worker exits.</p>
+<p>Because keeping old workers alive indefinitely across deploys risks unbounded memory growth and stale code running against newer database schemas, the recommended approach with <a href="Puma.html" title="Puma (module)"><code>Puma</code></a> and Action Cable is a brief, clean disconnect that clients recover from transparently.</p>
+<h3 id="Cluster_mode">Cluster mode</h3>
+<p>In cluster mode, call <code>ActionCable.server.restart</code> in a <code>before_worker_shutdown</code> hook:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_before_worker_shutdown'>before_worker_shutdown</span> <span class='kw'>do</span>
+  <span class='const'>ActionCable</span>.<span class='id identifier rubyid_server'>server</span>.<span class='id identifier rubyid_restart'>restart</span>
+<span class='kw'>end</span></code></pre>
+<p><code>ActionCable.server.restart</code> sends a protocol-level <code>disconnect</code> message (<code>reason: &quot;server_restart&quot;</code>, <code>reconnect: true</code>) and a WebSocket close frame before the worker exits. Clients reconnect immediately instead of waiting for stale-connection detection. During a phased restart, Puma replaces workers one at a time, which staggers reconnections onto already-booted workers.</p>
+<h3 id="Single_mode">Single mode</h3>
+<p><code>before_worker_shutdown</code> only runs in cluster mode and logs a warning in single mode. In single mode, register <code>ActionCable.server.restart</code> on both <code>after_stopped</code> (for <code>SIGTERM</code> and <code>SIGINT</code>) and <code>before_restart</code> (for hot restarts via <code>SIGUSR2</code>):</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_after_stopped'>after_stopped</span>  { <span class='const'>ActionCable</span>.<span class='id identifier rubyid_server'>server</span>.<span class='id identifier rubyid_restart'>restart</span> }
+<span class='id identifier rubyid_before_restart'>before_restart</span> { <span class='const'>ActionCable</span>.<span class='id identifier rubyid_server'>server</span>.<span class='id identifier rubyid_restart'>restart</span> }</code></pre>
+<h3 id="Caveats_and_client_handling">Caveats and client handling</h3>
+<ul>
+<li><code>ActionCable.server.restart</code> halts Action Cable's internal worker pool immediately after closing sockets, so channel <code>unsubscribed</code> callbacks are not guaranteed to finish during shutdown.</li>
+<li>On the client, debounce offline UI indicators so brief restart disconnects are invisible to users, add jitter to reconnect backoff to avoid reconnection storms, and backfill missed state on reconnect.</li>
+<li>If your application cannot drop WebSocket connections during deploys, decouple WebSocket termination from Puma (for example, with <a href="https://anycable.io/">AnyCable</a> or a separate standalone Action Cable server).</li>
+</ul>
 <div id='footer'></div>
 </div> <!-- content  -->
 </div> <!-- y_main   -->
