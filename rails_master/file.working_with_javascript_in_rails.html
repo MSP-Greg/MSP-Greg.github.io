@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html>
+<head>
+
+<meta charset='UTF-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1.0, user-scalable=no'>
+<meta name='apple-touch-fullscreen' content='yes'>
+<meta name='mobile-web-app-capable' content='yes'>
+<meta name='apple-mobile-web-app-status-bar-style' content='rgba(228,228,228,1.0)'>
+
+<title>File: Working With Javascript In Rails &mdash; Rails main</title>
+
+<link rel='stylesheet'  type='text/css' href='../css/y_fonts.css' />
+<link rel='stylesheet'  type='text/css' href='../css/highlight.github.css' />
+<link rel='stylesheet'  type='text/css' href='../css/y_style.css' />
+<link rel='stylesheet'  type='text/css' href='../css/y_list.css' />
+<link rel='stylesheet'  type='text/css' href='../css/y_color.css' />
+
+<script type='text/javascript'>
+  var pathId = "working_with_javascript_in_rails",
+    relpath = '';
+
+  var t2Info = {
+    CSEP: '.',
+    ISEP: '#',
+    NSEP: '::'
+  };
+</script>
+
+<script type='text/javascript' charset='utf-8' src='../js/highlight.pack.js'></script>
+<script type='text/javascript' charset='utf-8' src='../js/y_app.js'></script>
+
+</head>
+<body>
+<svg id='y_wait' class viewBox='0 0 90 90'></svg>
+<div id='settings' class='hidden'></div>
+<div id='y_list' class='d h'>
+  <header id='list_header'></header>
+  <nav id= 'list_nav' class='y_nav l_nav'>
+    <ul id='list_items'></ul>
+  </nav>
+</div>
+<div id='y_toc' class='f h'>
+  <header id='toc_header'></header>
+  <nav id= 'toc_nav' class='y_nav t_nav'>
+  <ol id='toc_items'></ol>
+  </nav>
+</div>
+<div id='y_main' tabindex='-1'>
+  <header id='y_header'>
+    <div id='y_menu'>
+      <a id='home_no_xhr' href='/'>Home</a> &raquo; 
+      <a href='.'>Rails main</a> &raquo; 
+      <a href='_index.html'>Index</a> &raquo; 
+      <span class='title'><a id='t2_doc_top' href='#'>File: Working With Javascript In Rails&nbsp;&#x25B2;</a></span>
+          </div>
+
+    <a id='list_href' href="class_list.html"></a>
+    <div id='y_measure_em' class='y_measure'></div>
+    <div id='y_measure_vh' class='y_measure'></div>
+    <span id='y_measure_50pre' class='y_measure'><code>123456789_123456789_123456789_123456789_123456789_</code></span>
+  </header>
+<div id='content' class='file'>
+<p><strong>DO NOT READ THIS FILE ON GITHUB, GUIDES ARE PUBLISHED ON <a href="https://guides.rubyonrails.org">https://guides.rubyonrails.org</a>.</strong></p>
+<h1 id="Working_with_JavaScript_in_Rails_">Working with JavaScript in <a href="Rails.html" title="Rails (module)"><code>Rails</code></a></h1>
+<p>This guide covers the integration of JavaScript into your <a href="Rails.html" title="Rails (module)"><code>Rails</code></a> application.</p>
+<p>After reading this guide, you will know:</p>
+<ul>
+<li>The techniques to deliver and integrate JavaScript with <a href="Rails.html" title="Rails (module)"><code>Rails</code></a>.</li>
+<li>How to use an Import Map to deliver JavaScript in your <a href="Rails.html" title="Rails (module)"><code>Rails</code></a> app.</li>
+<li>How to integrate JavaScript bundlers like <code>esbuild</code> or <code>rollup</code> with <a href="Rails.html" title="Rails (module)"><code>Rails</code></a>.</li>
+<li>The JavaScript libraries included with <a href="Rails.html" title="Rails (module)"><code>Rails</code></a>.</li>
+<li>How to make HTTP requests using JavaScript with the <code>request.js</code> library.</li>
+</ul>
+<hr />
+<h2 id="Introduction">Introduction</h2>
+<p><a href="Rails.html" title="Rails (module)"><code>Rails</code></a> applications typically deliver server-rendered HTML to the browser. In this
+setup, JavaScript is used mainly to add a layer of user interactivity over the HTML
+document.</p>
+<p>JavaScript files can be delivered individually using an import map, or bundled together
+and shipped as a single file. This guide will cover the pros and cons of each approach,
+as well as Rails' default JavaScript stack composed of
+<a href="using_hotwire_with_rails.html#turbo">Turbo</a> and <a href="using_hotwire_with_rails.html#stimulus">Stimulus</a>
+(which are part of the <a href="https://hotwired.dev">Hotwire</a> suite).</p>
+<p>NOTE: <a href="Rails.html" title="Rails (module)"><code>Rails</code></a> can also be <a href="api_app.html">used in API-mode</a> where it speaks JSON or XML,
+but in such a setup, the front-end JavaScript application is usually transmitted independently
+from the <a href="Rails.html" title="Rails (module)"><code>Rails</code></a> app. As such, this guide covers the usage of JavaScript for server-rendered
+applications only.</p>
+<p>Modern JavaScript has a standard structure for packaging called
+<a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Modules">ECMAScript modules (ESM)</a>.
+<a href="Rails.html" title="Rails (module)"><code>Rails</code></a> provides two mechanisms to deliver JavaScript written for ESM: an
+<a href="#using-a-javascript-import-map">import map</a>, or a
+<a href="#using-a-javascript-bundler">JavaScript bundler</a>.</p>
+<p>Legacy JavaScript applications may use another structure such as
+<a href="https://en.wikipedia.org/wiki/CommonJS"><code>CommonJS</code></a>. In such setups, JavaScript
+needs to be compiled and bundled into a single file before transmission to the browser.
+Common bundlers for this approach include <a href="https://babeljs.io">Babel</a>
+and <a href="https://webpack.js.org">Webpack</a>, but <a href="Rails.html" title="Rails (module)"><code>Rails</code></a> doesn't integrate tightly with these
+tools. You can, however, <a href="#delivering-bespoke-javascript-files">deliver pre-built or bespoke JavaScript files</a>
+using <a href="Rails.html" title="Rails (module)"><code>Rails</code></a>.</p>
+<p><a href="Rails.html" title="Rails (module)"><code>Rails</code></a> uses the <a href="asset_pipeline.html">Asset Pipeline</a> to deliver all assets,
+including JavaScript files, to the browser.</p>
+<h2 id="Using_a_JavaScript_Import_Map">Using a JavaScript Import Map</h2>
+<p>A JavaScript
+<a href="https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/script/type/importmap">import map</a>
+allows JavaScript files to be delivered separately without bundling and still be
+able to reference each other.</p>
+<p>It is a JSON object which defines the mapping between the module specifier
+passed to an <code>import</code> statement, and the path to the actual file to be imported.
+Here's an example:</p>
+<pre class="code xml"><code class="xml">&lt;script type=&quot;importmap&quot; data-turbo-track=&quot;reload&quot;&gt;
+{
+  &quot;imports&quot;: {
+    &quot;animations&quot;: &quot;/assets/scripts/animations.js&quot;,
+    &quot;utilities&quot;: &quot;/assets/scripts/utilities.js&quot;
+  }
+}
+&lt;/script&gt;
+</code></pre>
+<p>Scripts can now invoke <code>import &quot;animations&quot;</code> or <code>import &quot;utilities&quot;</code> and the
+browser will import the corresponding file and the module it contains.</p>
+<p>In Rails, the import map is constructed using the
+<a href="https://github.com/rails/importmap-rails">importmap-rails</a> gem.</p>
+<p>This technique doesn't require an additional build step for your JavaScript.
+Your files are delivered as-is, and hence no JavaScript runtime such as Node.js
+is required.</p>
+<h3 id="Installing_importmap_rails_">Installing <code>importmap-rails</code></h3>
+<p>The <code>importmap-rails</code> gem is included by default in all new Rails applications.
+In older applications, you can install it using:</p>
+<pre class="code bash"><code class="bash">$ bundle add importmap-rails
+$ bin/rails importmap:install
+</code></pre>
+<h3 id="Declaring_JavaScript_Files">Declaring JavaScript Files</h3>
+<p>All your JavaScript files need to be declared in <code>config/importmap.rb</code> so Rails
+knows to include them in the import map object.</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># config/importmap.rb
+</span>
+<span class='comment'># Declare JavaScript files from your application
+</span><span class='id identifier rubyid_pin'>pin</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>application</span><span class='tstring_end'>&quot;</span></span> <span class='comment'># app/javascript/application.js
+</span><span class='id identifier rubyid_pin'>pin</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>utilities</span><span class='tstring_end'>&quot;</span></span>   <span class='comment'># app/javascript/utilities.js
+</span>
+<span class='comment'># Declare all files inside a folder
+</span><span class='id identifier rubyid_pin_all_from'>pin_all_from</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>app/javascript/controllers</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>under:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>controllers</span><span class='tstring_end'>&quot;</span></span></code></pre>
+<p>NOTE: All files declared in your <code>config/importmap.rb</code> must exist within your
+<a href="asset_pipeline.html#load-paths">asset pipeline's load paths</a>.</p>
+<p>This will create an import map object similar to:</p>
+<pre class="code xml"><code class="xml">&lt;script type=&quot;importmap&quot; data-turbo-track=&quot;reload&quot;&gt;
+{
+  &quot;imports&quot;: {
+    &quot;application&quot;: &quot;/assets/application-d8a8613a.js&quot;,
+    &quot;utilities&quot;: &quot;/assets/utilities-e8dc057d.js&quot;,
+    &quot;controllers/application&quot;: &quot;/assets/controllers/application-3affb389.js&quot;,
+    &quot;controllers/hello_controller&quot;: &quot;/assets/controllers/hello_controller-708796bd.js&quot;,
+    &quot;controllers&quot;: &quot;/assets/controllers/index-ee64e1f1.js&quot;
+  }
+}
+&lt;/script&gt;
+</code></pre>
+<p>which is rendered in your HTML document's <code>&lt;head&gt;</code> using:</p>
+<pre class="code xml"><code class="xml">&lt;%= javascript_importmap_tags %&gt;
+</code></pre>
+<p>It's worth reiterating that the import map only defines the mapping
+between a module specifier and a file. It doesn't execute or import any code.
+As part of the above declaration, Rails also renders:</p>
+<pre class="code xml"><code class="xml">&lt;script type=&quot;module&quot;&gt;import &quot;application&quot;&lt;/script&gt;
+</code></pre>
+<p>This is the default entry-point for your JavaScript application
+(located at <code>app/javascript/application.js</code>). Use this file to import
+additional JavaScript files such as your Stimulus controllers or
+the <code>utilities</code> file shown in the above examples.</p>
+<p>NOTE: You'll notice that the filenames contain a <em>hash</em>. This is added by
+<a href="asset_pipeline.html">Rails' Asset Pipeline</a>. It is calculated based on the
+file's contents and used to version the files.</p>
+<p>See the <a href="asset_pipeline.html#javascript-import-map">Asset Pipeline guide</a> and
+the <a href="https://github.com/rails/importmap-rails"><code>importmap-rails</code> Readme</a> for
+further information.</p>
+<h2 id="Using_a_JavaScript_Bundler">Using a JavaScript Bundler</h2>
+<p>You can integrate a JavaScript bundler into Rails using the
+<a href="https://github.com/rails/jsbundling-rails"><code>jsbundling-rails</code></a> gem. It supports
+a number of bundlers such as <a href="https://esbuild.github.io/">ESBuild</a>,
+<a href="https://rollupjs.org/guide/en/">Rollup</a>, <a href="https://bun.sh">Bun</a>, and
+<a href="https://webpack.js.org/">Webpack</a>.</p>
+<p><code>jsbundling-rails</code> requires a JavaScript runtime. For all bundlers
+except Bun, you'll need Node.js. For Bun, you'll just
+need to install that as it is both a JavaScript runtime and a bundler.
+<code>jsbundling-rails</code> will automatically detect the JavaScript bundler, so
+you may use alternatives such as Yarn without additional configuration.</p>
+<h3 id="Installing_Node_js_and_Yarn">Installing Node.js and Yarn</h3>
+<p>Find the installation instructions on the
+<a href="https://nodejs.org/en/download/">Node.js website</a> and verify it’s installed
+correctly:</p>
+<pre class="code bash"><code class="bash">$ node --version
+v23.6.1
+</code></pre>
+<p>To install Yarn, follow the installation instructions at the
+<a href="https://classic.yarnpkg.com/en/docs/install">Yarn website</a>. Verify it's
+installed using:</p>
+<pre class="code bash"><code class="bash">$ yarn --version
+1.22.19
+</code></pre>
+<h3 id="Installing_Bun">Installing Bun</h3>
+<p>Follow the installation instructions at the <a href="https://bun.sh">Bun website</a> and
+verify it’s installed:</p>
+<pre class="code bash"><code class="bash">$ bun --version
+v1.3.13
+</code></pre>
+<h3 id="Installing_jsbundling_rails_">Installing <code>jsbundling-rails</code></h3>
+<p>When creating a new Rails app, setup a JavaScript bundler using the <code>-j</code> or
+<code>--javascript</code> flag:</p>
+<pre class="code bash"><code class="bash">$ rails new my_new_app -j esbuild
+</code></pre>
+<pre class="code bash"><code class="bash">$ rails new my_new_app --javascript=esbuild
+</code></pre>
+<p>Add the <code>jsbundling-rails</code> gem in an existing Rails app using:</p>
+<pre class="code bash"><code class="bash">$ bundle add jsbundling-rails
+</code></pre>
+<p>Then configure your chosen bundler with:</p>
+<pre class="code bash"><code class="bash">$ bin/rails javascript:install:[bun|esbuild|rollup|webpack]
+</code></pre>
+<p>When using <code>jsbundling-rails</code>, use <code>bin/dev</code> to start the JavaScript bundler
+along with Rails server in development. Further information is available in the
+<a href="asset_pipeline.html#bundling-and-transpiling-javascript">Asset Pipeline guide</a>.</p>
+<h2 id="Delivering_Bespoke_JavaScript_Files">Delivering Bespoke JavaScript Files</h2>
+<p>You may wish to use Rails to deliver a pre-built or bespoke JavaScript file. This is useful
+if your JavaScript application doesn't use ESM, or requires a bundler such as
+<a href="https://babeljs.io">Babel</a> which isn't natively supported within Rails.</p>
+<p>You can reference any JavaScript files in the
+<a href="asset_pipeline.html#load-paths">asset pipeline's load path</a> using <code>javascript_include_tag</code>:</p>
+<pre class="code xml"><code class="xml">&lt;%= javascript_include_tag &quot;application&quot; %&gt;
+</code></pre>
+<p>which will render</p>
+<pre class="code xml"><code class="xml">&lt;script src=&quot;/assets/application-5bcb24fe.js&quot;&gt;&lt;/script&gt;
+</code></pre>
+<p>A common setup in this case would be to write your built JavaScript files to <code>app/assets/builds</code>
+(which is in the asset pipeline's load path), and load them into your HTML document
+using <code>javascript_include_tag</code>.</p>
+<p>Configuring your chosen bundler within Rails is out of scope for this guide. All supported bundlers
+are designed to work with ESM and are covered in the previous
+section: <a href="#using-a-javascript-bundler">Using a JavaScript Bundler</a>.</p>
+<p>NOTE: Files within <code>app/assets/builds</code> are excluded from source control by default.</p>
+<h2 id="Adding_npm_Packages">Adding npm Packages</h2>
+<h3 id="Vendoring_npm_Packages_with_importmap_rails_">Vendoring npm Packages with <code>importmap-rails</code></h3>
+<p>When using <code>importmap-rails</code>, npm packages are downloaded into the <code>vendor</code>
+folder in your app and checked into source control.</p>
+<p>Add a package to your application using <code>bin/importmap pin</code>:</p>
+<pre class="code bash"><code class="bash">$ bin/importmap pin ahoy.js
+</code></pre>
+<p>This will download the package into your <code>vendor</code> folder and declare it in
+your <code>config/importmap.rb</code>. You can then import the package wherever required:</p>
+<pre class="code javascript"><code class="javascript">// app/javascript/application.js
+
+import ahoy from &quot;ahoy.js&quot;;
+</code></pre>
+<p>Or in a Stimulus controller:</p>
+<pre class="code js"><code class="js">import { Controller } from &quot;@hotwired/stimulus&quot;
+import ahoy from &quot;ahoy.js&quot;;
+
+// Connects to data-controller=&quot;ahoy&quot;
+export default class extends Controller {
+  connect() {
+    ahoy.trackView()
+  }
+}
+</code></pre>
+<p>Further information is available in the
+<a href="https://github.com/rails/importmap-rails?tab=readme-ov-file#using-npm-packages-via-javascript-cdns"><code>importmap-rails</code> Readme</a>.</p>
+<h3 id="Installing_npm_Packages_with_a_JavaScript_Bundler">Installing npm Packages with a JavaScript Bundler</h3>
+<p>When using Bun, the Bun package manager installs npm packages:</p>
+<pre class="code bash"><code class="bash">$ bun add ahoy.js
+</code></pre>
+<p>See the <a href="https://bun.com/docs/pm/cli/install">Bun documentation</a> for more
+information.</p>
+<p>For all other bundlers, use Yarn to manage your dependencies:</p>
+<pre class="code bash"><code class="bash">$ yarn add ahoy.js
+</code></pre>
+<p>Further details are available in the
+<a href="https://yarnpkg.com/getting-started/usage">Yarn documentation</a>.</p>
+<h2 id="Choosing_Between_an_Import_Map_and_a_JavaScript_Bundler">Choosing Between an Import Map and a JavaScript Bundler</h2>
+<p>In all new Rails apps, JavaScript is delivered using an import map. The Rails
+team believes that using an import map reduces complexity, improves developer
+experience, and delivers performance gains.</p>
+<p>For many applications, especially those that rely primarily on
+<a href="https://hotwired.dev/">Hotwire</a>, an import map will be the right option for the
+long term. You can read more about the reasoning behind making import maps the
+default in Rails 7
+<a href="https://world.hey.com/dhh/rails-7-will-have-three-great-answers-to-javascript-in-2021-8d68191b">here</a>.</p>
+<p>However, there may be use cases that call for a JavaScript bundler. Listed below
+are a few considerations where a JavaScript bundler may be more suited to your
+app than an import map:</p>
+<ul>
+<li>You cannot serve your assets over HTTP/2.</li>
+<li>Your code requires a transpilation step, such as JSX or TypeScript.</li>
+<li>You need to use JavaScript libraries that include CSS or otherwise rely on
+<a href="https://webpack.js.org/loaders/">Webpack loaders</a>.</li>
+<li>Your JavaScript architecture requires
+<a href="https://en.wikipedia.org/wiki/Tree_shaking">tree-shaking</a>.</li>
+<li>You're using the
+<a href="https://github.com/rails/cssbundling-rails"><code>cssbundling-rails</code> gem</a> to
+manage your CSS.</li>
+</ul>
+<h2 id="Rails_JavaScript_Libraries">Rails' JavaScript Libraries</h2>
+<p>Rails's default front-end stack is <a href="https://hotwired.dev">Hotwire</a> which is
+installed by default in all new Rails apps. A utility library called
+<a href="https://github.com/rails/request.js"><code>request.js</code></a> can be optionally
+installed to simplify HTTP requests using JavaScript.</p>
+<h3 id="Hotwire">Hotwire</h3>
+<p>Hotwire consists of the libraries <a href="https://turbo.hotwired.dev/">Turbo</a> and <a href="https://stimulus.hotwired.dev/">Stimulus</a>
+which integrate with Rails via the gems [<code>turbo-rails</code>][] and [<code>stimulus-rails</code>][].
+Refer to the <a href="using_hotwire_in_rails.html">Using Hotwire in Rails</a> guide for details.</p>
+<h3 id="request_js_"><code>request.js</code></h3>
+<p>Rails protects against
+<a href="security.html#cross-site-request-forgery-csrf">CSRF attacks</a> by
+<a href="security.html#rails-authenticity-token">validating non-<code>GET</code> requests with a token</a>.
+The <a href="https://github.com/rails/request.js"><code>request.js</code></a> library automatically
+adds the CSRF token to HTTP requests, making it easier to trigger HTTP requests
+using JavaScript.</p>
+<p>This library is maintained by the Rails team but it isn't included in Rails by
+default, so you'll need to install it:</p>
+<pre class="code bash"><code class="bash">$ bundle add requestjs-rails
+$ bin/rails requestjs:install
+</code></pre>
+<p>Here's an example of a Stimulus controller that uses <code>request.js</code> to make a
+<code>POST</code> request:</p>
+<pre class="code js"><code class="js">import { post } from &quot;@rails/request.js&quot;
+import { Controller } from &quot;@hotwired/stimulus&quot;
+
+export default class extends Controller {
+  static targets = [ &quot;input&quot; ]
+
+  async fetchSuggestions() {
+    const response = await post(&quot;/users/suggestions&quot;, {
+      body: JSON.stringify({
+        input: this.inputTarget.value
+      })
+    })
+
+    if (response.ok) {
+      // Do something with the response
+    }
+  }
+}
+</code></pre>
+<p><code>request.js</code> will automatically activate JavaScript responses which have a
+<code>content-type</code> response header of <code>application/javascript</code> or
+<code>application/ecmascript</code>. It will also automatically execute Turbo Stream
+responses.</p>
+<p>See the <a href="https://github.com/rails/request.js">Readme</a> for advanced usage and
+further installation information.</p>
+<p>NOTE: Prior to Rails 7, a JavaScript library called Rails UJS was used to
+enhance Rails on the front-end. This library has now been removed from Rails,
+and all its functionality has been replaced by Turbo, Stimulus, and request.js.
+You can find information about Rails UJS in an
+<a href="/v6.1/working_with_javascript_in_rails.html#unobtrusive-javascript">older version of the guides</a>.</p>
+<div id='footer'></div>
+</div> <!-- content  -->
+</div> <!-- y_main   -->
+</body>
+</html>

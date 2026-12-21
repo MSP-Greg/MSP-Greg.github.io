@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html>
+<head>
+
+<meta charset='UTF-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1.0, user-scalable=no'>
+<meta name='apple-touch-fullscreen' content='yes'>
+<meta name='mobile-web-app-capable' content='yes'>
+<meta name='apple-mobile-web-app-status-bar-style' content='rgba(228,228,228,1.0)'>
+
+<title>File: HTTPS with Puma &mdash; Puma main</title>
+
+<link rel='stylesheet'  type='text/css' href='../css/y_fonts.css' />
+<link rel='stylesheet'  type='text/css' href='../css/highlight.github.css' />
+<link rel='stylesheet'  type='text/css' href='../css/y_style.css' />
+<link rel='stylesheet'  type='text/css' href='../css/y_list.css' />
+<link rel='stylesheet'  type='text/css' href='../css/y_color.css' />
+
+<script type='text/javascript'>
+  var pathId = "ssl",
+    relpath = '';
+
+  var t2Info = {
+    CSEP: '.',
+    ISEP: '#',
+    NSEP: '::'
+  };
+</script>
+
+<script type='text/javascript' charset='utf-8' src='../js/highlight.pack.js'></script>
+<script type='text/javascript' charset='utf-8' src='../js/y_app.js'></script>
+
+</head>
+<body>
+<svg id='y_wait' class viewBox='0 0 90 90'></svg>
+<div id='settings' class='hidden'></div>
+<div id='y_list' class='d h'>
+  <header id='list_header'></header>
+  <nav id= 'list_nav' class='y_nav l_nav'>
+    <ul id='list_items'></ul>
+  </nav>
+</div>
+<div id='y_toc' class='f h'>
+  <header id='toc_header'></header>
+  <nav id= 'toc_nav' class='y_nav t_nav'>
+  <ol id='toc_items'></ol>
+  </nav>
+</div>
+<div id='y_main' tabindex='-1'>
+  <header id='y_header'>
+    <div id='y_menu'>
+      <a id='home_no_xhr' href='/'>Home</a> &raquo; 
+      <a href='.'>Puma main</a> &raquo; 
+      <a href='_index.html'>Index</a> &raquo; 
+      <span class='title'><a id='t2_doc_top' href='#'>File: HTTPS with Puma&nbsp;&#x25B2;</a></span>
+          </div>
+
+    <a id='list_href' href="class_list.html"></a>
+    <div id='y_measure_em' class='y_measure'></div>
+    <div id='y_measure_vh' class='y_measure'></div>
+    <span id='y_measure_50pre' class='y_measure'><code>123456789_123456789_123456789_123456789_123456789_</code></span>
+  </header>
+<div id='content' class='file'>
+<h1 id="HTTPS_with_Puma_">HTTPS with <a href="Puma.html" title="Puma (module)"><code>Puma</code></a></h1>
+<p>There are two common setups:</p>
+<ol>
+<li><strong>TLS terminates at a reverse proxy</strong> (nginx, a load balancer, a CDN). The proxy holds the certificate and talks plain HTTP to <a href="Puma.html" title="Puma (module)"><code>Puma</code></a> over TCP or a Unix socket. <a href="Puma.html" title="Puma (module)"><code>Puma</code></a> needs no SSL configuration.</li>
+<li><strong>TLS terminates in Puma</strong> with an <code>ssl://</code> bind or <code>ssl_bind</code>. Useful for local HTTPS, or when nothing sits in front of <a href="Puma.html" title="Puma (module)"><code>Puma</code></a>.</li>
+</ol>
+<h2 id="TLS_at_a_reverse_proxy">TLS at a reverse proxy</h2>
+<p>Bind Puma to a plain socket:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># config/puma.rb
+</span><span class='id identifier rubyid_bind'>bind</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>unix:///myapp/tmp/puma.sock</span><span class='tstring_end'>&#39;</span></span>
+<span class='comment'># Or, when the proxy cannot share a filesystem with Puma (for example, separate containers):
+</span><span class='comment'># bind &#39;tcp://0.0.0.0:9292&#39;</span></code></pre>
+<p>Terminate TLS in nginx and tell the app the original request was HTTPS:</p>
+<pre class="code nginx"><code class="nginx">upstream myapp {
+  server unix:///myapp/tmp/puma.sock;
+}
+
+server {
+  listen 443 ssl;
+  server_name myapp.com;
+
+  ssl_certificate     /etc/nginx/certs/cert.pem;
+  ssl_certificate_key /etc/nginx/certs/key.pem;
+
+  location / {
+    proxy_pass http://myapp;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto https;
+  }
+}
+</code></pre>
+<p>Puma passes <code>X-Forwarded-Proto</code> through to the Rack env, and frameworks such as Rails use it to treat the request as HTTPS. If your proxy cannot set the header, <code>rack_url_scheme 'https'</code> in the Puma config sets <code>env['rack.url_scheme']</code> instead.</p>
+<h2 id="TLS_in_Puma">TLS in Puma</h2>
+<p>From the command line:</p>
+<pre class="code ruby"><code class="ruby"><span class='gvar'>$ </span><span class='id identifier rubyid_puma'>puma</span> <span class='op'>-</span><span class='id identifier rubyid_b'>b</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>ssl://127.0.0.1:9292?key=path_to_key&amp;cert=path_to_cert</span><span class='tstring_end'>&#39;</span></span></code></pre>
+<p>Or in <code>config/puma.rb</code>:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_ssl_bind'>ssl_bind</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>127.0.0.1</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>9292</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> {
+  <span class='label'>key:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>path_to_key</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span>
+  <span class='label'>cert:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>path_to_cert</span><span class='tstring_end'>&#39;</span></span>
+}</code></pre>
+<p>Bind URLs name a socket type, not an HTTP scheme, so use <code>ssl://</code>. Puma accepts <code>tcp://</code>, <code>unix://</code>, and <code>ssl://</code>; <code>https://</code> is not a valid bind.</p>
+<p><code>verify_mode</code> controls client certificates, not whether HTTPS is on. The default, <code>none</code>, is right for an ordinary HTTPS server. <code>peer</code> and <code>force_peer</code> are for mutual TLS, usually together with <code>ca</code>.</p>
+<h2 id="Post_Quantum_TLS">Post-Quantum TLS</h2>
+<p>Most apps do not need to configure post-quantum TLS in Puma:</p>
+<ul>
+<li>If TLS terminates at a reverse proxy, CDN, or load balancer, configure post-quantum key exchange there.</li>
+<li>If TLS terminates in Puma and Puma is linked against <strong>OpenSSL 3.5+</strong>, OpenSSL already includes and prioritizes the hybrid post-quantum group <code>X25519MLKEM768</code> by default, falling back to classical curves for older clients.</li>
+</ul>
+<p>Use the <code>ssl_groups</code> option (MRI/OpenSSL only) only when you need to override OpenSSL's defaults:</p>
+<ul>
+<li>
+<p><strong>Require post-quantum key exchange and reject classical-only clients:</strong></p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_ssl_bind'>ssl_bind</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>0.0.0.0</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>9292</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> {
+  <span class='label'>key:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>path_to_key</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span>
+  <span class='label'>cert:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>path_to_cert</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span>
+  <span class='label'>ssl_groups:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>X25519MLKEM768</span><span class='tstring_end'>&#39;</span></span>
+}</code></pre>
+</li>
+<li>
+<p><strong>Restrict to a specific compliance profile (for example, CNSA 2.0 / FIPS):</strong></p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_ssl_bind'>ssl_bind</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>0.0.0.0</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>9292</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> {
+  <span class='label'>key:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>path_to_key</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span>
+  <span class='label'>cert:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>path_to_cert</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span>
+  <span class='label'>ssl_groups:</span> <span class='qwords'><span class='qwords_beg'>%w[</span><span class='tstring_content'>SecP384r1MLKEM1024</span><span class='words_sep'> </span><span class='tstring_content'>secp384r1</span><span class='tstring_end'>]</span></span>
+}</code></pre>
+</li>
+<li>
+<p><strong>Disable post-quantum key exchange</strong> (for example, if a middlebox or firewall drops the larger ~1.2 KB hybrid handshake):</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_ssl_bind'>ssl_bind</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>0.0.0.0</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>9292</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> {
+  <span class='label'>key:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>path_to_key</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span>
+  <span class='label'>cert:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>path_to_cert</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span>
+  <span class='label'>ssl_groups:</span> <span class='qwords'><span class='qwords_beg'>%w[</span><span class='tstring_content'>X25519</span><span class='words_sep'> </span><span class='tstring_content'>prime256v1</span><span class='tstring_end'>]</span></span>
+}</code></pre>
+</li>
+<li>
+<p><strong>Enable provider-supplied groups</strong> (such as <code>oqsprovider</code> on OpenSSL 3.0–3.4) or use different group lists per listener.</p>
+</li>
+</ul>
+<p><code>ssl_groups</code> accepts either an OpenSSL <code>SSL_CTX_set1_groups_list</code> string or an <code>Array</code> of group names, and raises <code>Puma::MiniSSL::SSLError</code> at boot if any requested group is invalid or unsupported by the linked OpenSSL.</p>
+<p>See <a href="../lib/puma/dsl.rb"><code>Puma::DSL#ssl_bind</code></a> for every option, and <a href="file.binding.html">Binding TCP / Sockets and SSL</a> for self-signed development certificates, cipher suites, key-exchange groups, and encrypted keys.</p>
+<div id='footer'></div>
+</div> <!-- content  -->
+</div> <!-- y_main   -->
+</body>
+</html>

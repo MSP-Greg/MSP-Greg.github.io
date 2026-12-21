@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html>
+<head>
+
+<meta charset='UTF-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1.0, user-scalable=no'>
+<meta name='apple-touch-fullscreen' content='yes'>
+<meta name='mobile-web-app-capable' content='yes'>
+<meta name='apple-mobile-web-app-status-bar-style' content='rgba(228,228,228,1.0)'>
+
+<title>File: Active Record Composite Primary Keys &mdash; Rails main</title>
+
+<link rel='stylesheet'  type='text/css' href='../css/y_fonts.css' />
+<link rel='stylesheet'  type='text/css' href='../css/highlight.github.css' />
+<link rel='stylesheet'  type='text/css' href='../css/y_style.css' />
+<link rel='stylesheet'  type='text/css' href='../css/y_list.css' />
+<link rel='stylesheet'  type='text/css' href='../css/y_color.css' />
+
+<script type='text/javascript'>
+  var pathId = "active_record_composite_primary_keys",
+    relpath = '';
+
+  var t2Info = {
+    CSEP: '.',
+    ISEP: '#',
+    NSEP: '::'
+  };
+</script>
+
+<script type='text/javascript' charset='utf-8' src='../js/highlight.pack.js'></script>
+<script type='text/javascript' charset='utf-8' src='../js/y_app.js'></script>
+
+</head>
+<body>
+<svg id='y_wait' class viewBox='0 0 90 90'></svg>
+<div id='settings' class='hidden'></div>
+<div id='y_list' class='d h'>
+  <header id='list_header'></header>
+  <nav id= 'list_nav' class='y_nav l_nav'>
+    <ul id='list_items'></ul>
+  </nav>
+</div>
+<div id='y_toc' class='f h'>
+  <header id='toc_header'></header>
+  <nav id= 'toc_nav' class='y_nav t_nav'>
+  <ol id='toc_items'></ol>
+  </nav>
+</div>
+<div id='y_main' tabindex='-1'>
+  <header id='y_header'>
+    <div id='y_menu'>
+      <a id='home_no_xhr' href='/'>Home</a> &raquo; 
+      <a href='.'>Rails main</a> &raquo; 
+      <a href='_index.html'>Index</a> &raquo; 
+      <span class='title'><a id='t2_doc_top' href='#'>File: Active Record Composite Primary Keys&nbsp;&#x25B2;</a></span>
+          </div>
+
+    <a id='list_href' href="class_list.html"></a>
+    <div id='y_measure_em' class='y_measure'></div>
+    <div id='y_measure_vh' class='y_measure'></div>
+    <span id='y_measure_50pre' class='y_measure'><code>123456789_123456789_123456789_123456789_123456789_</code></span>
+  </header>
+<div id='content' class='file'>
+<p><strong>DO NOT READ THIS FILE ON GITHUB, GUIDES ARE PUBLISHED ON
+<a href="https://guides.rubyonrails.org">https://guides.rubyonrails.org</a>.</strong></p>
+<h1 id="Composite_Primary_Keys">Composite Primary Keys</h1>
+<p>This guide is an introduction to composite primary keys for database tables.</p>
+<p>After reading this guide you will be able to:</p>
+<ul>
+<li>Know what composite primary keys are and when to use them</li>
+<li>Declare composite primary keys and create migrations</li>
+<li>Query models with composite primary keys</li>
+<li>Enable associations with composite primary keys</li>
+<li>Create forms for models that use composite primary keys</li>
+<li>Extract composite primary keys from controller parameters</li>
+<li>Use database fixtures for tables with composite primary keys</li>
+</ul>
+<hr />
+<h2 id="What_are_Composite_Primary_Keys_">What are Composite Primary Keys?</h2>
+<p>Composite primary keys (CPK) are designed to allow two or more columns to act as
+the unique identifier for a row in a database table. This is useful when a
+single column's value isn't enough to uniquely identify every row of a table.
+This can occur with legacy database schemas that lack a single <code>id</code> primary key,
+or in applications where the schema has been designed to partition data across
+<a href="active_record_multiple_databases.html">multiple databases (sharding)</a> or
+isolate data per customer or tenant (multitenancy). Composite primary keys are an
+Active Record feature that spans migrations, query methods, and associations.</p>
+<p>For example, an inventory tracking application may have a table where each row
+is identified by a <code>store_id</code> and a product's <code>sku</code> (stock keeping unit)
+together but neither column alone identifies a row on its own. Active Record
+supports this by allowing you to declare <code>[:store_id, :sku]</code> as the primary key
+as detailed in a
+<a href="#declaring-composite-primary-keys">section</a> below.</p>
+<p>NOTE: Composite primary keys do increase complexity and can be slower than a
+single primary key column. Ensure your use case requires a composite primary key
+before using one.</p>
+<h3 id="Using_query_constraints_as_an_Alternative">Using <code>query_constraints</code> as an Alternative</h3>
+<p>In cases where your table has a conventional <code>id</code> column but you want Active
+Record to <em>scope</em> queries using an additional column, you can use
+<a href="https://api.rubyonrails.org/classes/ActiveRecord/Persistence/ClassMethods.html#method-i-query_constraints"><code>query_constraints</code></a>
+instead of redefining the primary key entirely. For example:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Developer</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Base.html" title="ActiveRecord::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_query_constraints'>query_constraints</span> <span class='symbeg'>:</span><span class='id identifier rubyid_company_id'>company_id</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_id'>id</span>
+<span class='kw'>end</span></code></pre>
+<p>This keeps <code>id</code> as the primary key at the database level while instructing
+Active Record to always include <code>company_id</code> in queries, updates, and deletes
+for <code>Developers</code>.</p>
+<p>For example, given a developer record with <code>company_id: 5</code>:</p>
+<pre class="code irb"><code class="irb">irb&gt; developer = Developer.find_by(company_id: 5, name: &quot;Alice&quot;)
+=&gt; #&lt;Developer id: 1, company_id: 5, name: &quot;Alice&quot;&gt;
+</code></pre>
+<p>With <code>query_constraints</code>, any subsequent query or update on that record will
+automatically include <code>company_id</code> as well:</p>
+<pre class="code irb"><code class="irb">irb&gt; developer.update!(name: &quot;Bob&quot;)
+</code></pre>
+<pre class="code sql"><code class="sql">UPDATE developers SET name = &#39;Bob&#39; WHERE company_id = 5 AND id = 1
+</code></pre>
+<p>Without <code>query_constraints</code>, that same update would only scope on <code>id</code>:</p>
+<pre class="code sql"><code class="sql">UPDATE developers SET name = &#39;Bob&#39; WHERE id = 1
+</code></pre>
+<p>Query Constraints is a lighter weight option when you don't need a true
+composite primary key but want Rails to treat a combination of columns as the
+effective identity when querying.</p>
+<h2 id="Declaring_Composite_Primary_Keys">Declaring Composite Primary Keys</h2>
+<p>To create a table with a composite primary key, you can pass an array to the
+<code>primary_key:</code> option in the database migration:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>CreateProducts</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Migration.html" title="ActiveRecord::Migration (class)">Migration</a></span>[<span class='float'>8.2</span>]
+  <span class='kw'>def</span> <span class='id identifier rubyid_change'>change</span>
+    <span class='id identifier rubyid_create_table'>create_table</span> <span class='symbeg'>:</span><span class='id identifier rubyid_products'>products</span><span class='comma'>,</span> <span class='label'>primary_key:</span> [<span class='symbeg'>:</span><span class='id identifier rubyid_store_id'>store_id</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_sku'>sku</span>] <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_t'>t</span><span class='op'>|</span>
+      <span class='id identifier rubyid_t'>t</span>.<span class='id identifier rubyid_references'>references</span> <span class='symbeg'>:</span><span class='id identifier rubyid_store'>store</span><span class='comma'>,</span> <span class='label'>null:</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='label'>foreign_key:</span> <span class='kw'>true</span>
+      <span class='id identifier rubyid_t'>t</span>.<span class='id identifier rubyid_string'>string</span> <span class='symbeg'>:</span><span class='id identifier rubyid_sku'>sku</span><span class='comma'>,</span> <span class='label'>null:</span> <span class='kw'>false</span>
+      <span class='id identifier rubyid_t'>t</span>.<span class='id identifier rubyid_text'>text</span> <span class='symbeg'>:</span><span class='id identifier rubyid_description'>description</span>
+      <span class='id identifier rubyid_t'>t</span>.<span class='id identifier rubyid_timestamps'>timestamps</span>
+    <span class='kw'>end</span>
+  <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<p>After running the migration above, your <code>schema.rb</code> file reflects the composite
+key:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># db/schema.rb
+</span><span class='id identifier rubyid_create_table'>create_table</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>products</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>primary_key:</span> [<span class='symbeg'>:</span><span class='id identifier rubyid_store_id'>store_id</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_sku'>sku</span>]<span class='comma'>,</span> <span class='label'>force:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_cascade'>cascade</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_t'>t</span><span class='op'>|</span>
+  <span class='id identifier rubyid_t'>t</span>.<span class='id identifier rubyid_bigint'>bigint</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>store_id</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>null:</span> <span class='kw'>false</span>
+  <span class='id identifier rubyid_t'>t</span>.<span class='id identifier rubyid_string'>string</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>sku</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>null:</span> <span class='kw'>false</span>
+  <span class='id identifier rubyid_t'>t</span>.<span class='id identifier rubyid_text'>text</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>description</span><span class='tstring_end'>&quot;</span></span>
+  <span class='id identifier rubyid_t'>t</span>.<span class='id identifier rubyid_datetime'>datetime</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>created_at</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>null:</span> <span class='kw'>false</span>
+  <span class='id identifier rubyid_t'>t</span>.<span class='id identifier rubyid_datetime'>datetime</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>updated_at</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>null:</span> <span class='kw'>false</span>
+<span class='kw'>end</span>
+
+<span class='id identifier rubyid_add_foreign_key'>add_foreign_key</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>products</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>stores</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>column:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>store_id</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>primary_key:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>id</span><span class='tstring_end'>&quot;</span></span></code></pre>
+<p>When using a composite primary key, uniqueness is enforced by the combination of
+columns rather than a single auto-incrementing <code>id</code>. In the above example,
+<code>store_id</code> is a foreign key to a <code>stores</code> table, and <code>sku</code> is a string (like
+&quot;ABC-123&quot;). Neither needs to be auto-generated; their combination is what's
+unique.</p>
+<p>NOTE: If your composite primary key contains no conventional <code>id</code> column, you
+are responsible for ensuring uniqueness, through application logic, UUIDs, etc.</p>
+<p>Rails detects the primary key automatically from the database at runtime. So as
+long as your migration has been run, your model will have the composite primary
+key.</p>
+<p>Rails also supports declaring composite primary keys at the model level via
+<a href="https://api.rubyonrails.org/classes/ActiveRecord/AttributeMethods/PrimaryKey/ClassMethods.html"><code>self.primary_key</code></a>
+method:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Order</span> <span class='op'>&lt;</span> <span class='const'>ApplicationRecord</span>
+  <span class='kw'>self</span>.<span class='id identifier rubyid_primary_key'>primary_key</span> <span class='op'>=</span> [<span class='symbeg'>:</span><span class='id identifier rubyid_store_id'>store_id</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_sku'>sku</span>]
+<span class='kw'>end</span></code></pre>
+<p>In most cases, you don't need to declare it manually, but <code>self.primary_key</code> can
+be useful if you're connecting to a legacy or external database where Rails
+fails to detect the composite primary key correctly, or if you need to override
+what the database reports for some other reason.</p>
+<h2 id="Querying_Models">Querying Models</h2>
+<h3 id="Using_find_">Using <code>find</code></h3>
+<p>If your table uses a composite primary key, you'll need to pass an array when
+using <code>find</code> to locate a record. For example, to find the product with
+<code>store_id</code> 3 and <code>sku</code> &quot;XYZ12345&quot;:</p>
+<pre class="code irb"><code class="irb">irb&gt; product = Product.find([3, &quot;XYZ12345&quot;])
+=&gt; #&lt;Product store_id: 3, sku: &quot;XYZ12345&quot;, description: &quot;Yellow socks&quot;&gt;
+</code></pre>
+<p>The above Active Record method results in the following SQL:</p>
+<pre class="code sql"><code class="sql">SELECT * FROM products WHERE store_id = 3 AND sku = &quot;XYZ12345&quot;
+</code></pre>
+<p>NOTE: The <code>find</code> method expects the values in the same order as the columns were
+declared in <code>primary_key</code> when querying with composite primary key. Also, if
+only one value is provided, such as <code>Product.find(3)</code>, then Rails raises an
+<code>ActiveRecord::RecordNotFound</code> error.</p>
+<p>To find multiple records with composite IDs, you can pass an array of arrays to
+<code>find</code>. For example, to find the products with primary keys <code>[1, &quot;ABC98765&quot;]</code>
+and <code>[7, &quot;ZZZ11111&quot;]</code></p>
+<pre class="code irb"><code class="irb">irb&gt; products = Product.find([[1, &quot;ABC98765&quot;], [7, &quot;ZZZ11111&quot;]])
+=&gt; [
+  #&lt;Product store_id: 1, sku: &quot;ABC98765&quot;, description: &quot;Red Hat&quot;&gt;,
+  #&lt;Product store_id: 7, sku: &quot;ZZZ11111&quot;, description: &quot;Green Pants&quot;&gt;
+]
+</code></pre>
+<p>The above Active Record method results in the following SQL:</p>
+<pre class="code sql"><code class="sql">SELECT * FROM products WHERE ((store_id = 1 AND sku = &#39;ABC98765&#39;) OR (store_id = 7 AND sku = &#39;ZZZ11111&#39;))
+</code></pre>
+<p>Models with composite primary keys will also use the full composite primary key
+when ordering:</p>
+<pre class="code irb"><code class="irb">irb&gt; product = Product.first
+=&gt; #&lt;Product store_id: 1, sku: &quot;ABC98765&quot;, description: &quot;Red Hat&quot;&gt;
+</code></pre>
+<p>The above Active Record method results in the following SQL:</p>
+<pre class="code sql"><code class="sql">SELECT * FROM products ORDER BY products.store_id ASC, products.sku ASC LIMIT 1
+</code></pre>
+<p>Likewise, <code>last</code> will use the full composite primary key with the sort direction
+for each column reversed:</p>
+<pre class="code irb"><code class="irb">irb&gt; product = Product.last
+=&gt; #&lt;Product store_id: 7, sku: &quot;ZZZ11111&quot;, description: &quot;Green Pants&quot;&gt;
+</code></pre>
+<p>The SQL equivalent of the above is:</p>
+<pre class="code sql"><code class="sql">SELECT * FROM products ORDER BY products.store_id DESC, products.sku DESC LIMIT 1
+</code></pre>
+<p>Here, the sort direction is descending for both <code>store_id</code> and <code>sku</code> because
+both columns are part of the composite primary key.</p>
+<h3 id="Using_where_">Using <code>where</code></h3>
+<p>Hash conditions for <code>where</code> can query against multiple composite key values at
+once by passing an array of value pairs as well:</p>
+<pre class="code ruby"><code class="ruby"><span class='const'>Product</span>.<span class='id identifier rubyid_where'>where</span>(<span class='const'>Product</span>.<span class='id identifier rubyid_primary_key'>primary_key</span> <span class='op'>=&gt;</span> [[<span class='int'>1</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>ABC98765</span><span class='tstring_end'>&quot;</span></span>]<span class='comma'>,</span> [<span class='int'>7</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>ZZZ11111</span><span class='tstring_end'>&quot;</span></span>]])</code></pre>
+<p>This returns all products matching either <code>[store_id: 1, sku: &quot;ABC98765&quot;]</code> or
+<code>[store_id: 7, sku: &quot;ZZZ11111&quot;]</code>.</p>
+<p>This generates the following SQL:</p>
+<pre class="code sql"><code class="sql">SELECT * FROM products WHERE (store_id = 1 AND sku = &#39;ABC98765&#39; OR store_id = 7 AND sku = &#39;ZZZ11111&#39;)
+</code></pre>
+<p>WARNING: When using  <code>where</code> or <code>find_by</code>, the key <code>id</code> matches against an <code>:id</code>
+attribute on the model only (if the model has one). It does not resolve to the
+full composite primary key the way <code>find</code> does. Use <code>find</code> when you want to look
+up a record by its full composite primary key. See the <a href="active_record_querying.html#find-by">Active Record
+Querying</a> guide for more detail.</p>
+<h2 id="Associations">Associations</h2>
+<p>Rails can generally infer the primary key to foreign key relationships between
+associated models. However, when using composite primary keys, Rails typically
+defaults to using only part of the composite key (usually the <code>id</code> column)
+unless explicitly instructed otherwise. This default behavior only works if the
+model's composite primary key contains the <code>:id</code> column <em>and</em> that column is
+unique for all records.</p>
+<p>Consider the following example:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Order</span> <span class='op'>&lt;</span> <span class='const'>ApplicationRecord</span>
+  <span class='kw'>self</span>.<span class='id identifier rubyid_primary_key'>primary_key</span> <span class='op'>=</span> [<span class='symbeg'>:</span><span class='id identifier rubyid_store_id'>store_id</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_id'>id</span>]
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_books'>books</span>
+<span class='kw'>end</span>
+
+<span class='kw'>class</span> <span class='const'>Book</span> <span class='op'>&lt;</span> <span class='const'>ApplicationRecord</span>
+  <span class='id identifier rubyid_belongs_to'>belongs_to</span> <span class='symbeg'>:</span><span class='id identifier rubyid_order'>order</span>
+<span class='kw'>end</span></code></pre>
+<p>The composite primary key for <code>Order</code> is <code>[:store_id, :id]</code> but Rails will take
+just the <code>:id</code> column as the primary key for the association, making <code>order_id</code>
+the foreign key on <code>Book</code>.</p>
+<p>Below we create an <code>Order</code> and a <code>Book</code> associated with it:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_order'>order</span> <span class='op'>=</span> <span class='const'>Order</span>.<span class='id identifier rubyid_create!'>create!</span>(<span class='label'>id:</span> [<span class='int'>1</span><span class='comma'>,</span> <span class='int'>2</span>]<span class='comma'>,</span> <span class='label'>status:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>pending</span><span class='tstring_end'>&quot;</span></span>)
+<span class='id identifier rubyid_book'>book</span> <span class='op'>=</span> <span class='id identifier rubyid_order'>order</span>.<span class='id identifier rubyid_books'>books</span>.<span class='id identifier rubyid_create!'>create!</span>(<span class='label'>title:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>A Cool Book</span><span class='tstring_end'>&quot;</span></span>)
+<span class='id identifier rubyid_book'>book</span>.<span class='id identifier rubyid_reload'>reload</span>.<span class='id identifier rubyid_order'>order</span></code></pre>
+<p>For the last line, Rails generates the following SQL to access the <code>order</code>:</p>
+<pre class="code sql"><code class="sql">SELECT * FROM orders WHERE id = 2
+</code></pre>
+<p>NOTE: When <code>id</code> is part of a composite primary key, Active Record's <code>id</code>
+accessor refers to the <em>entire</em> composite key rather than the individual <code>id</code>
+column. You assign it as <code>id: [1, 2]</code> which maps to <code>store_id: 1</code> and <code>id: 2</code>.
+Attempting to assign the <code>id</code> to a single value (<code>Order.create!(store_id: 1, id: 2)</code>) results in a <code>TypeError</code>, which can be a bit surprising.</p>
+<p>NOTE: We use <code>reload</code> above because we want to see the SQL. Without it,
+<code>book.order</code> returns the cached version without querying the database, so no SQL
+is generated.</p>
+<p>You can see that Rails uses the order's <code>id</code> in its query, rather than both the
+<code>store_id</code> and the <code>id</code>. In this case, the <code>id</code> is sufficient because the
+model's composite primary key does in fact contain the <code>id</code> column, <em>and</em> the
+column is unique for all records.</p>
+<p>However, if the above requirement is not met, you can explicitly set the
+<code>foreign_key</code> option on the association. Then, all columns specified in the
+foreign key will be used when querying the associated records.</p>
+<p>For example, consider an <code>Author</code> model whose composite primary key contains no
+<code>:id</code> column at all:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Author</span> <span class='op'>&lt;</span> <span class='const'>ApplicationRecord</span>
+  <span class='kw'>self</span>.<span class='id identifier rubyid_primary_key'>primary_key</span> <span class='op'>=</span> [<span class='symbeg'>:</span><span class='id identifier rubyid_first_name'>first_name</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_last_name'>last_name</span>]
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_books'>books</span><span class='comma'>,</span> <span class='label'>foreign_key:</span> [<span class='symbeg'>:</span><span class='id identifier rubyid_author_first_name'>author_first_name</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_author_last_name'>author_last_name</span>]
+<span class='kw'>end</span>
+
+<span class='kw'>class</span> <span class='const'>Book</span> <span class='op'>&lt;</span> <span class='const'>ApplicationRecord</span>
+  <span class='id identifier rubyid_belongs_to'>belongs_to</span> <span class='symbeg'>:</span><span class='id identifier rubyid_author'>author</span><span class='comma'>,</span> <span class='label'>foreign_key:</span> [<span class='symbeg'>:</span><span class='id identifier rubyid_author_first_name'>author_first_name</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_author_last_name'>author_last_name</span>]
+<span class='kw'>end</span></code></pre>
+<p>In this setup, <code>Book</code> belongs to <code>Author</code> and a composite foreign key is
+specified as <code>[:author_first_name, :author_last_name]</code>.</p>
+<p>Create an <code>Author</code> and a <code>Book</code> associated with it:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_author'>author</span> <span class='op'>=</span> <span class='const'>Author</span>.<span class='id identifier rubyid_create!'>create!</span>(<span class='label'>first_name:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Jane</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>last_name:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Doe</span><span class='tstring_end'>&quot;</span></span>)
+<span class='id identifier rubyid_book'>book</span> <span class='op'>=</span> <span class='id identifier rubyid_author'>author</span>.<span class='id identifier rubyid_books'>books</span>.<span class='id identifier rubyid_create!'>create!</span>(<span class='label'>title:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>A Cool Book</span><span class='tstring_end'>&quot;</span></span>)
+<span class='id identifier rubyid_book'>book</span>.<span class='id identifier rubyid_reload'>reload</span>.<span class='id identifier rubyid_author'>author</span></code></pre>
+<p>Rails will now use both <code>first_name</code> and <code>last_name</code> from the composite primary
+key in the SQL query for <code>Author</code>:</p>
+<pre class="code sql"><code class="sql">SELECT * FROM authors WHERE first_name = &#39;Jane&#39; AND last_name = &#39;Doe&#39;
+</code></pre>
+<h2 id="Forms_and_Controller_Parameters">Forms and Controller Parameters</h2>
+<p>Forms may also be built for composite primary key models. See the <a href="form_helpers.html">Form
+Helpers</a> guide for more information on the form builder
+syntax.</p>
+<p>Given a <code>@book</code> model object with a composite key <code>[:author_id, :id]</code>:</p>
+<pre class="code ruby"><code class="ruby"><span class='ivar'>@book</span> <span class='op'>=</span> <span class='const'>Book</span>.<span class='id identifier rubyid_find'>find</span>([<span class='int'>2</span><span class='comma'>,</span> <span class='int'>25</span>])
+<span class='comment'># =&gt; #&lt;Book id: 25, title: &quot;Some book&quot;, author_id: 2&gt;</span></code></pre>
+<p>The following form:</p>
+<pre class="code xml"><code class="xml">&lt;%= form_with model: @book do |form| %&gt;
+  &lt;%= form.text_field :title %&gt;
+  &lt;%= form.submit %&gt;
+&lt;% end %&gt;
+</code></pre>
+<p>Outputs:</p>
+<pre class="code xml"><code class="xml">&lt;form action=&quot;/books/2_25&quot; method=&quot;post&quot; accept-charset=&quot;UTF-8&quot; &gt;
+  &lt;input name=&quot;authenticity_token&quot; type=&quot;hidden&quot; value=&quot;...&quot; /&gt;
+  &lt;input type=&quot;text&quot; name=&quot;book[title]&quot; id=&quot;book_title&quot; value=&quot;My book&quot; /&gt;
+  &lt;input type=&quot;submit&quot; name=&quot;commit&quot; value=&quot;Update Book&quot; data-disable-with=&quot;Update Book&quot;&gt;
+&lt;/form&gt;
+</code></pre>
+<p>Note the generated URL contains the <code>author_id</code> and <code>id</code> delimited by an
+underscore. Once submitted, the controller can extract primary key values from
+the parameters and update the record.</p>
+<h3 id="Extracting_Composite_Primary_Key_from_params_">Extracting Composite Primary Key from <code>params</code></h3>
+<p>Composite key parameters contain multiple values in one parameter so we need to
+extract each value and pass them to Active Record. We can use the
+<a href="https://api.rubyonrails.org/classes/ActionController/Parameters.html#method-i-extract_value"><code>extract_value</code></a>
+method for this.</p>
+<p>Given the following controller:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>BooksController</span> <span class='op'>&lt;</span> <span class='const'>ApplicationController</span>
+  <span class='kw'>def</span> <span class='id identifier rubyid_show'>show</span>
+    <span class='comment'># Extract the composite ID value from URL parameters.
+</span>    <span class='id identifier rubyid_id'>id</span> <span class='op'>=</span> <span class='id identifier rubyid_params'>params</span>.<span class='id identifier rubyid_extract_value'>extract_value</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_id'>id</span>)
+    <span class='comment'># Find the book using the composite ID.
+</span>    <span class='ivar'>@book</span> <span class='op'>=</span> <span class='const'>Book</span>.<span class='id identifier rubyid_find'>find</span>(<span class='id identifier rubyid_id'>id</span>)
+    <span class='comment'># ...
+</span>  <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<p>And the following route:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_get'>get</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>/books/:id</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>to:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>books#show</span><span class='tstring_end'>&quot;</span></span></code></pre>
+<p>When a user opens the URL <code>/books/4_2</code>, the controller will extract the
+composite key value <code>[&quot;4&quot;, &quot;2&quot;]</code> and pass it to <code>Book.find</code> to render the right
+record in the view. The <code>extract_value</code> method may be used to extract arrays out
+of any delimited parameters.</p>
+<h2 id="Fixtures">Fixtures</h2>
+<p>Fixtures for composite primary key tables are similar to normal tables. When
+using an <code>id</code> column, the column may be omitted as usual:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Book</span> <span class='op'>&lt;</span> <span class='const'>ApplicationRecord</span>
+  <span class='kw'>self</span>.<span class='id identifier rubyid_primary_key'>primary_key</span> <span class='op'>=</span> [<span class='symbeg'>:</span><span class='id identifier rubyid_author_id'>author_id</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_id'>id</span>]
+  <span class='id identifier rubyid_belongs_to'>belongs_to</span> <span class='symbeg'>:</span><span class='id identifier rubyid_author'>author</span>
+<span class='kw'>end</span></code></pre>
+<pre class="code yml"><code class="yml"># books.yml
+alices_adventure_in_wonderland:
+  author_id: &lt;%= ActiveRecord::FixtureSet.identify(:lewis_carroll) %&gt;
+  title: &quot;Alice&#39;s Adventures in Wonderland&quot;
+</code></pre>
+<p>However, in order to support composite primary key relationships, you must use
+the <code>composite_identify</code> method:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>BookOrder</span> <span class='op'>&lt;</span> <span class='const'>ApplicationRecord</span>
+  <span class='kw'>self</span>.<span class='id identifier rubyid_primary_key'>primary_key</span> <span class='op'>=</span> [<span class='symbeg'>:</span><span class='id identifier rubyid_store_id'>store_id</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_id'>id</span>]
+  <span class='id identifier rubyid_belongs_to'>belongs_to</span> <span class='symbeg'>:</span><span class='id identifier rubyid_order'>order</span><span class='comma'>,</span> <span class='label'>foreign_key:</span> [<span class='symbeg'>:</span><span class='id identifier rubyid_store_id'>store_id</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_order_id'>order_id</span>]
+  <span class='id identifier rubyid_belongs_to'>belongs_to</span> <span class='symbeg'>:</span><span class='id identifier rubyid_book'>book</span><span class='comma'>,</span> <span class='label'>foreign_key:</span> [<span class='symbeg'>:</span><span class='id identifier rubyid_author_id'>author_id</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_book_id'>book_id</span>]
+<span class='kw'>end</span></code></pre>
+<pre class="code yml"><code class="yml"># book_orders.yml
+alices_adventure_in_wonderland_in_books:
+  author: lewis_carroll
+  book_id: &lt;%= ActiveRecord::FixtureSet.composite_identify(
+              :alices_adventure_in_wonderland, Book.primary_key)[:id] %&gt;
+  shop: book_store
+  order_id: &lt;%= ActiveRecord::FixtureSet.composite_identify(
+              :books, Order.primary_key)[:id] %&gt;
+</code></pre>
+<h2 id="Performance_and_Indexing">Performance and Indexing</h2>
+<h3 id="Column_Order_Matters">Column Order Matters</h3>
+<p>A composite primary key creates a database index on its columns in the order
+they are declared. A CPK of <code>[:store_id, :sku]</code> means the database can
+efficiently use that index for queries filtering on <code>store_id</code> alone, or
+<code>store_id</code> and <code>sku</code> together, but not <code>sku</code> alone. The leading column should be
+the one you filter on most frequently. In a multi-tenant application, placing
+the tenant identifier first (e.g. <code>store_id</code>) makes sense, since almost every
+query will be scoped to a store.</p>
+<h3 id="Index_Foreign_Key_Columns_Manually">Index Foreign Key Columns Manually</h3>
+<p>When another table references a composite primary key, the foreign key columns
+on that table need their own index. Unlike single column foreign keys, Rails
+does not add these automatically. Without an explicit index, any join or
+association query back to the parent table will result in a full table scan.</p>
+<p>You can add the index manually in your migration:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_add_index'>add_index</span> <span class='symbeg'>:</span><span class='id identifier rubyid_books'>books</span><span class='comma'>,</span> [<span class='symbeg'>:</span><span class='id identifier rubyid_order_store_id'>order_store_id</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_order_sku'>order_sku</span>]</code></pre>
+<div id='footer'></div>
+</div> <!-- content  -->
+</div> <!-- y_main   -->
+</body>
+</html>

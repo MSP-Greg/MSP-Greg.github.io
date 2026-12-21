@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html>
+<head>
+
+<meta charset='UTF-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1.0, user-scalable=no'>
+<meta name='apple-touch-fullscreen' content='yes'>
+<meta name='mobile-web-app-capable' content='yes'>
+<meta name='apple-mobile-web-app-status-bar-style' content='rgba(228,228,228,1.0)'>
+
+<title>File: Asset Pipeline &mdash; Rails main</title>
+
+<link rel='stylesheet'  type='text/css' href='../css/y_fonts.css' />
+<link rel='stylesheet'  type='text/css' href='../css/highlight.github.css' />
+<link rel='stylesheet'  type='text/css' href='../css/y_style.css' />
+<link rel='stylesheet'  type='text/css' href='../css/y_list.css' />
+<link rel='stylesheet'  type='text/css' href='../css/y_color.css' />
+
+<script type='text/javascript'>
+  var pathId = "asset_pipeline",
+    relpath = '';
+
+  var t2Info = {
+    CSEP: '.',
+    ISEP: '#',
+    NSEP: '::'
+  };
+</script>
+
+<script type='text/javascript' charset='utf-8' src='../js/highlight.pack.js'></script>
+<script type='text/javascript' charset='utf-8' src='../js/y_app.js'></script>
+
+</head>
+<body>
+<svg id='y_wait' class viewBox='0 0 90 90'></svg>
+<div id='settings' class='hidden'></div>
+<div id='y_list' class='d h'>
+  <header id='list_header'></header>
+  <nav id= 'list_nav' class='y_nav l_nav'>
+    <ul id='list_items'></ul>
+  </nav>
+</div>
+<div id='y_toc' class='f h'>
+  <header id='toc_header'></header>
+  <nav id= 'toc_nav' class='y_nav t_nav'>
+  <ol id='toc_items'></ol>
+  </nav>
+</div>
+<div id='y_main' tabindex='-1'>
+  <header id='y_header'>
+    <div id='y_menu'>
+      <a id='home_no_xhr' href='/'>Home</a> &raquo; 
+      <a href='.'>Rails main</a> &raquo; 
+      <a href='_index.html'>Index</a> &raquo; 
+      <span class='title'><a id='t2_doc_top' href='#'>File: Asset Pipeline&nbsp;&#x25B2;</a></span>
+          </div>
+
+    <a id='list_href' href="class_list.html"></a>
+    <div id='y_measure_em' class='y_measure'></div>
+    <div id='y_measure_vh' class='y_measure'></div>
+    <span id='y_measure_50pre' class='y_measure'><code>123456789_123456789_123456789_123456789_123456789_</code></span>
+  </header>
+<div id='content' class='file'>
+<p><strong>DO NOT READ THIS FILE ON GITHUB, GUIDES ARE PUBLISHED ON <a href="https://guides.rubyonrails.org">https://guides.rubyonrails.org</a>.</strong></p>
+<h1 id="The_Asset_Pipeline">The Asset Pipeline</h1>
+<p>This guide explains how to handle essential asset management tasks.</p>
+<p>After reading this guide, you will know:</p>
+<ul>
+<li>What the <a href="Rails.html" title="Rails (module)"><code>Rails</code></a> asset pipeline does.</li>
+<li>What Propshaft is and how it serves CSS, JavaScript, and other assets.</li>
+<li>How Propshaft integrates with other libraries which transpile and bundle
+JavaScript and CSS.</li>
+<li>The techniques to deliver assets in development and production.</li>
+<li>How to use a CDN to deliver production assets.</li>
+</ul>
+<hr />
+<h2 id="What_is_the_Asset_Pipeline_">What is the Asset Pipeline?</h2>
+<p>The Rails asset pipeline is responsible for transforming, caching, and serving
+static assets such as JavaScript, CSS, and image files.</p>
+<p>The asset pipeline takes a source file, adds a <em>fingerprint</em> (also called a
+<em>digest</em>) to the filename, and places it in the <code>public/assets/</code> folder for
+delivery. It may also preprocess source files before fingerprinting — for
+example, CSS and JavaScript files may be transpiled and bundled.</p>
+<p><br><br></p>
+<picture>
+  <source srcset="images/asset_pipeline/asset_pipeline_flow_diagram-dark.jpg" media="(prefers-color-scheme:dark)">
+  <source srcset="images/asset_pipeline/asset_pipeline_flow_diagram-light.jpg" media="(prefers-color-scheme:light)">
+  <img src="images/asset_pipeline/asset_pipeline_flow_diagram-light.jpg" alt="Asset Pipeline Flow Diagram">
+</picture>
+<p><br><br></p>
+<p>Here's an example of how the asset pipeline computes the path to a stylesheet:</p>
+<pre class="code xml"><code class="xml">&lt;%= stylesheet_link_tag &quot;application&quot;, media: &quot;all&quot; %&gt;
+</code></pre>
+<p>This will render the following HTML tag:</p>
+<pre class="code xml"><code class="xml">&lt;link rel=&quot;stylesheet&quot; href=&quot;assets/application-55f8f81.css&quot; media=&quot;all&quot;&gt;
+</code></pre>
+<p>The above example demonstrates a <em>fingerprint</em> or <em>digest</em> in the filename
+(<code>55f8f81</code>). This is calculated by running the file's contents through a
+<a href="https://en.wikipedia.org/wiki/Cryptographic_hash_function">cryptographic hash function</a>
+— hence, when its contents change, the filename also changes. This allows for an
+aggressive caching strategy as stale assets will never be served.</p>
+<p>The core component of the Rails asset pipeline is
+<a href="https://github.com/rails/propshaft"><strong>Propshaft</strong></a>. Propshaft is responsible
+for reading source assets, fingerprinting them, and placing them in the
+<code>public/</code> folder. It <strong>DOES NOT</strong> do any transpiling or bundling. Other gems
+need to be plugged into Propshaft for this functionality. See
+<a href="#managing-css-and-javascript-files-and-dependencies">Managing CSS and JavaScript Files and Dependencies</a> below.</p>
+<p>NOTE: The advent of HTTP/2 has reduced the need for bundling JavaScript and CSS
+into a single file. Multiple files can be served in parallel over a single
+connection, meaning these files can be served as-is with minimal performance
+overhead.</p>
+<h2 id="Propshaft">Propshaft</h2>
+<p><a href="https://github.com/rails/propshaft">Propshaft</a> is included in all new Rails
+applications. It can be excluded using <code>--skip-asset-pipeline</code> flag:</p>
+<pre class="code bash"><code class="bash">$ rails new app_name --skip-asset-pipeline
+</code></pre>
+<p>NOTE: Before Rails 8, the asset pipeline was powered by
+<a href="https://github.com/rails/sprockets">Sprockets</a>. You can read about the
+<a href="https://guides.rubyonrails.org/v7.2/asset_pipeline.html">Sprockets Asset Pipeline</a>
+in previous versions of the Rails Guides. A migration guide
+[is available here]).</p>
+<p>Propshaft expects your assets to be in a browser-ready format — like plain CSS,
+JavaScript, or preprocessed images (like JPEGs or PNGs). Its job is to
+fingerprint and serve those assets efficiently and securely. In this section,
+we’ll cover the main features of Propshaft.</p>
+<h3 id="Load_Paths">Load Paths</h3>
+<p>Propshaft, by default, reads source files from the below directories which are
+known as the load paths:</p>
+<ul>
+<li><code>app/assets/**/*</code></li>
+<li><code>lib/assets/**/*</code></li>
+<li><code>vendor/assets/**/*</code></li>
+</ul>
+<p>WARNING: Files within the root assets directories (for example:
+<code>app/assets/image.jpg</code>) will not be processed. They need to be within a
+subdirectory such as: <code>app/assets/images/image.jpg</code>.</p>
+<p>WARNING: Filenames must be unique across all load paths. For example, if you
+have a file called <code>application.css</code> under both <code>app/assets/stylesheets/</code> and
+<code>vendor/assets/stylesheets/</code>, then one of the files will be overwritten.</p>
+<p>All files within the load paths will be processed by Propshaft and placed in the
+<code>public/assets/</code> folder, ready to be served.</p>
+<h4 id="Modifying_Load_Paths">Modifying Load Paths</h4>
+<p>You can specify additional load paths for Propshaft:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># config/initializers/assets.rb
+</span><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_application'><a href="Rails.html#application-class_method" title="Rails.application (method)">application</a></span>.<span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_assets'>assets</span>.<span class='id identifier rubyid_paths'>paths</span> <span class='op'>&lt;&lt;</span>
+  <span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_root'><a href="Rails.html#root-class_method" title="Rails.root (method)">root</a></span>.<span class='id identifier rubyid_join'>join</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>lib</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>legal</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>docs</span><span class='tstring_end'>&quot;</span></span>)</code></pre>
+<p>To overwrite the load paths completely, you'll need to use the
+<code>after_initialize</code> hook:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># config/initializers/assets.rb
+</span><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_application'><a href="Rails.html#application-class_method" title="Rails.application (method)">application</a></span>.<span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_after_initialize'>after_initialize</span> <span class='kw'>do</span>
+  <span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_application'><a href="Rails.html#application-class_method" title="Rails.application (method)">application</a></span>.<span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_assets'>assets</span>.<span class='id identifier rubyid_paths'>paths</span> <span class='op'>=</span> [
+    <span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_root'><a href="Rails.html#root-class_method" title="Rails.root (method)">root</a></span>.<span class='id identifier rubyid_join'>join</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>app</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>assets</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>builds</span><span class='tstring_end'>&quot;</span></span>)<span class='comma'>,</span>
+    <span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_root'><a href="Rails.html#root-class_method" title="Rails.root (method)">root</a></span>.<span class='id identifier rubyid_join'>join</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>app</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>assets</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>fonts</span><span class='tstring_end'>&quot;</span></span>)<span class='comma'>,</span>
+    <span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_root'><a href="Rails.html#root-class_method" title="Rails.root (method)">root</a></span>.<span class='id identifier rubyid_join'>join</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>app</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>assets</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>images</span><span class='tstring_end'>&quot;</span></span>)
+  ]
+<span class='kw'>end</span></code></pre>
+<p>Exclude specific directories from the load path by adding them to
+<code>config.assets.excluded_paths</code>. This is useful if, for example, you’re using
+<code>app/assets/stylesheets</code> as input to a compiler like
+<a href="https://sass-lang.com/">Dart Sass</a>, and you don’t want these files to be part
+of the asset load path.</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_assets'>assets</span>.<span class='id identifier rubyid_excluded_paths'>excluded_paths</span> <span class='op'>=</span>
+  [<span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_root'><a href="Rails.html#root-class_method" title="Rails.root (method)">root</a></span>.<span class='id identifier rubyid_join'>join</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>app</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>assets</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>stylesheets</span><span class='tstring_end'>&quot;</span></span>)]</code></pre>
+<h4 id="Bypassing_the_Fingerprinting_Step">Bypassing the Fingerprinting Step</h4>
+<p>If you need to reference files that refer to each other — like a JavaScript file
+and its source map — and want to avoid the fingerprinting process, you can
+pre-digest these files manually. Propshaft recognizes files with the pattern
+<code>-[digest].digested.js</code> as files that have already been digested and will
+preserve their stable file names.</p>
+<p>For example: the file <code>app/assets/javascript/utils-nmk3453.digested.js</code> will
+produce the output file: <code>public/assets/utils-nmk3453.digested.js</code>.</p>
+<h3 id="Referencing_Assets">Referencing Assets</h3>
+<p>Propshaft generates a manifest JSON file (<code>public/assets/.manifest.json</code>) which
+maps the files' source name to its fingerprinted path when processing the
+assets. Rails then hooks into Propshaft to define a number of helper methods to
+reference and link assets in ERB code using this manifest.</p>
+<h4 id="Stylesheets">Stylesheets</h4>
+<p>Link a specific stylesheet using:</p>
+<pre class="code xml"><code class="xml">&lt;%= stylesheet_link_tag &quot;global&quot; %&gt;
+</code></pre>
+<p>which will render:</p>
+<pre class="code xml"><code class="xml">&lt;link rel=&quot;stylesheet&quot; href=&quot;/assets/global-7a3f4f13.css&quot;&gt;
+</code></pre>
+<p>All stylesheets in the <code>app/assets/</code> directory can be linked using:</p>
+<pre class="code xml"><code class="xml">&lt;%= stylesheet_link_tag :app %&gt;
+</code></pre>
+<p>This will render a <code>&lt;link&gt;</code> tag in alphabetical order by name for every
+stylesheet in your <code>app/assets/</code> directory.</p>
+<pre class="code xml"><code class="xml">&lt;link rel=&quot;stylesheet&quot; href=&quot;/assets/_reset-76a913c3.css&quot;&gt;
+&lt;link rel=&quot;stylesheet&quot; href=&quot;/assets/application-71d3eebf.css&quot;&gt;
+&lt;link rel=&quot;stylesheet&quot; href=&quot;/assets/fonts-mhnk3214.css&quot;&gt;
+</code></pre>
+<p>You can also link all stylesheets within your load paths:</p>
+<pre class="code xml"><code class="xml">&lt;%= stylesheet_link_tag :all %&gt;
+</code></pre>
+<p>This will also render <code>&lt;link&gt;</code> tags in alphabetical order by name for every
+stylesheet.</p>
+<pre class="code xml"><code class="xml">&lt;link rel=&quot;stylesheet&quot; href=&quot;/assets/_reset-76a913c3.css&quot;&gt;
+&lt;link rel=&quot;stylesheet&quot; href=&quot;/assets/application-71d3eebf.css&quot;&gt;
+&lt;link rel=&quot;stylesheet&quot; href=&quot;/assets/dropdown-45li1wdf.css&quot;&gt;
+&lt;link rel=&quot;stylesheet&quot; href=&quot;/assets/fonts-mhnk3214.css&quot;&gt;
+</code></pre>
+<p>NOTE: Ensure your CSS is loaded in the correct order for any cascading logic. If
+alphabetical order is not suitable, link each stylesheet individually or
+consider bundling your files. See the
+<a href="#managing-css-and-javascript-files-and-dependencies">Managing CSS and JavaScript Files and Dependencies</a>
+below.</p>
+<p>When using <a href="https://turbo.hotwired.dev">Turbo</a> (which is included in Rails by
+default), add the <code>data-turbo-track</code> attribute. This
+<a href="https://turbo.hotwired.dev/handbook/drive#reloading-when-assets-change">tracks the asset between page loads</a>
+and reloads it if it changes.</p>
+<pre class="code xml"><code class="xml">&lt;%= stylesheet_link_tag &quot;application&quot;, &quot;data-turbo-track&quot;: &quot;reload&quot; %&gt;
+</code></pre>
+<h4 id="JavaScript">JavaScript</h4>
+<p>Include JavaScript using the <code>javascript_include_tag</code> helper method.</p>
+<pre class="code xml"><code class="xml">&lt;%= javascript_include_tag &quot;application&quot; %&gt;
+</code></pre>
+<pre class="code xml"><code class="xml">&lt;script src=&quot;/assets/application-5bcb24fe.js&quot;&gt;&lt;/script&gt;
+</code></pre>
+<p>This mechanism only works for single, isolated JavaScript files. Rails uses a
+<a href="https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/script/type/importmap">JavaScript import map</a>
+by default to simplify the management of multiple JavaScript files. See the
+section on <a href="#javascript-import-map">using an import map</a> below.</p>
+<h4 id="Images_and_Files">Images and Files</h4>
+<p>Load images using the <code>image_path</code> helper:</p>
+<pre class="code xml"><code class="xml">&lt;%# Load an image file located at `app/assets/images/profile_pic.jpg` %&gt;
+&lt;%= image_tag image_path(&quot;profile_pic.jpg&quot;) %&gt;
+
+&lt;%# Output: %&gt;
+&lt;img src=&quot;/assets/profile_pic-1cf07598.jpg&quot;&gt;
+</code></pre>
+<p>All other types of files can be referenced with <code>asset_path</code>:</p>
+<pre class="code xml"><code class="xml">&lt;%# Link to PDF file located at `app/assets/files/report.pdf` %&gt;
+&lt;%= link_to asset_path(&quot;report.pdf&quot;) do %&gt;
+  Download report
+&lt;% end %&gt;
+
+&lt;%# Output: %&gt;
+&lt;a href=&quot;/assets/report-b3a2d7ac.pdf&quot;&gt;
+  Download report
+&lt;/a&gt;
+</code></pre>
+<p>Define assets in sub-folders using:</p>
+<pre class="code xml"><code class="xml">&lt;%# Link to PDF file located at `app/assets/files/statements/april.pdf` %&gt;
+&lt;%= link_to asset_path(&quot;statements/april.pdf&quot;) do %&gt;
+  Download statement
+&lt;% end %&gt;
+
+&lt;%# Output: %&gt;
+&lt;a href=&quot;/assets/statements/april-b3a2d7ac.pdf&quot;&gt;
+  Download statement
+&lt;/a&gt;
+</code></pre>
+<h4 id="Assets_within_CSS_and_JavaScript">Assets within CSS and JavaScript</h4>
+<p>ERB helpers aren't available inside CSS and JavaScript files so Propshaft offers
+alternative ways to reference files in these contexts.</p>
+<p>Link a file within CSS using the <code>url</code> helper:</p>
+<pre class="code css"><code class="css">background: url(&quot;/bg/pattern.svg&quot;);
+</code></pre>
+<p>This will be rendered as:</p>
+<pre class="code css"><code class="css">background: url(&quot;/assets/bg/pattern-2169cbef.svg&quot;);
+</code></pre>
+<p>In JavaScript, Propshaft provides a <code>RAILS_ASSET_URL</code> macro.</p>
+<pre class="code javascript"><code class="javascript">export default class extends Controller {
+  init() {
+    this.img = RAILS_ASSET_URL(&quot;/icons/trash.svg&quot;);
+  }
+}
+</code></pre>
+<p>This will transform into:</p>
+<pre class="code javascript"><code class="javascript">export default class extends Controller {
+  init() {
+    this.img = &quot;/assets/icons/trash-54g9cbef.svg&quot;;
+  }
+}
+</code></pre>
+<h3 id="Subresource_Integrity_SRI_">Subresource Integrity (SRI)</h3>
+<p>Propshaft supports
+<a href="https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Subresource_Integrity">Subresource Integrity (SRI)</a>
+to help protect against malicious modification of assets.</p>
+<p>Propshaft adds an <code>integrity</code> HTML attribute which defines a cryptographic hash
+based on the file's contents. The browser then verifies this hash against the
+downloaded file to ensure it hasn't been tampered with. This technique is
+particularly useful when
+<a href="#using-a-cdn-to-serve-assets">serving assets from an external source such as a CDN</a>.</p>
+<h4 id="Enabling_SRI">Enabling SRI</h4>
+<p>To enable SRI support, configure the hash algorithm in your Rails application:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_assets'>assets</span>.<span class='id identifier rubyid_integrity_hash_algorithm'>integrity_hash_algorithm</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>sha384</span><span class='tstring_end'>&quot;</span></span></code></pre>
+<p>Valid hash algorithms are:</p>
+<ul>
+<li><code>sha256</code> - SHA-256 (most common)</li>
+<li><code>sha384</code> - SHA-384 (recommended for enhanced security)</li>
+<li><code>sha512</code> - SHA-512 (strongest)</li>
+</ul>
+<h4 id="Using_SRI_in_your_views">Using SRI in your views</h4>
+<p>Once configured, you can enable SRI by passing the <code>integrity: true</code> option to
+asset helpers:</p>
+<pre class="code xml"><code class="xml">&lt;%= stylesheet_link_tag &quot;application&quot;, integrity: true %&gt;
+&lt;%= javascript_include_tag &quot;application&quot;, integrity: true %&gt;
+</code></pre>
+<p>This generates HTML with integrity hashes:</p>
+<pre class="code xml"><code class="xml">&lt;link
+  rel=&quot;stylesheet&quot;
+  href=&quot;/assets/application-abc123.css&quot;
+  integrity=&quot;sha384-xyz789...&quot;
+/&gt;
+&lt;script
+  src=&quot;/assets/application-def456.js&quot;
+  integrity=&quot;sha384-uvw012...&quot;
+&gt;&lt;/script&gt;
+</code></pre>
+<p>WARNING: SRI only works in secure contexts (HTTPS) or during local development.
+The integrity hashes are automatically omitted when serving over HTTP in
+production for security reasons.</p>
+<h2 id="Managing_CSS_and_JavaScript_Files_and_Dependencies">Managing CSS and JavaScript Files and Dependencies</h2>
+<p>Rails provides a number of gems that plug into Propshaft to help manage
+CSS and JavaScript files, and optionally transpile and bundle them.</p>
+<p>In this section, we'll discuss the following gems:</p>
+<ul>
+<li>
+<p>[<code>importmap-rails</code>][]: Generates a <a href="https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/script/type/importmap">JavaScript Import Map</a>.</p>
+</li>
+<li>
+<p>[<code>jsbundling-rails</code>][]: Provides integration with a number of JavaScript bundlers.</p>
+</li>
+<li>
+<p>[<code>cssbundling-rails</code>][]: Simplifies the installation of supported CSS frameworks and processors.</p>
+</li>
+</ul>
+<p>These gems augment Propshaft by processing the source files
+before <em>handing them over</em> to Propshaft for fingerprinting
+and delivery.</p>
+<h3 id="JavaScript_Import_Map">JavaScript Import Map</h3>
+<p>A <a href="https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/script/type/importmap">JavaScript import map</a>
+is the default mechanism to deliver JavaScript in Rails apps. The functionality
+is provided by the [<code>importmap-rails</code>][]
+gem.</p>
+<p>An import map allows JavaScript files to be delivered separately without
+bundling and still be able to reference each other. It is a JSON object which
+defines the mapping between the text in the module specifier in an <code>import</code>
+statement, and the path to the actual file.</p>
+<p>Consider the below JavaScript files:</p>
+<pre class="code js"><code class="js">// utils.js
+export class Utils {
+  constructor() {
+    console.log(&quot;I&#39;m a utility&quot;)
+  }
+}
+
+// application.js
+import { Utils } from &quot;utils&quot;
+new Utils()
+</code></pre>
+<p>These can be delivered to the browser without bundling using an import map:</p>
+<pre class="code xml"><code class="xml">&lt;script type=&quot;importmap&quot;&gt;
+  {
+    &quot;imports&quot;: {
+      &quot;application&quot;: &quot;/assets/application.js&quot;
+      &quot;utils&quot;: &quot;/assets/utils.js&quot;
+    }
+  }
+&lt;/script&gt;
+
+&lt;script type=&quot;module&quot;&gt;import &quot;application&quot;&lt;/script&gt;
+</code></pre>
+<p><code>importmap-rails</code> provides the mechanism to generate the import map JSON object
+and load the JavaScript files in the HTML document, while leaving fingerprinting
+and delivery of the actual files to Propshaft.</p>
+<h4 id="Declaring_Dependencies_with_pin_">Declaring Dependencies with <code>pin</code></h4>
+<p><code>importmap-rails</code> dependencies are declared in a <code>config/importmap.rb</code> file.</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_pin'>pin</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>application</span><span class='tstring_end'>&quot;</span></span>
+
+<span class='id identifier rubyid_pin'>pin</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>@rails/actioncable</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>to:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>actioncable.esm.js</span><span class='tstring_end'>&quot;</span></span>
+<span class='id identifier rubyid_pin'>pin</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>@rails/activestorage</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>to:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>activestorage.esm.js</span><span class='tstring_end'>&quot;</span></span>
+
+<span class='id identifier rubyid_pin_all_from'>pin_all_from</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>app/javascript/controllers</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>under:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>controllers</span><span class='tstring_end'>&quot;</span></span></code></pre>
+<p>The <code>pin</code> method creates a mapping from the canonical <code>import</code> value to the name
+of the fingerprinted JavaScript file. <code>importmap-rails</code> uses the Propshaft
+manifest to correctly reference the fingerprinted paths.</p>
+<p>In the above example, <code>actioncable.esm.js</code> and <code>activestorage.esm.js</code> are
+provided by their respective gems.</p>
+<p>To use an npm package, you'll need to <em>vendor</em> it using the <code>/bin/importmap pin</code>
+command. This will download the package from a CDN and save it in your <code>vendor/</code>
+directory, which you can then check into source control. Further information is
+available in the
+<a href="https://github.com/rails/importmap-rails?tab=readme-ov-file#using-npm-packages-via-javascript-cdns"><code>importmap-rails</code> Readme</a>.</p>
+<p><code>pin_all_from</code> is shorthand for all the files in a particular folder so they
+don't have to be referenced individually.</p>
+<h4 id="Loading_Import_Mapped_JavaScript_in_HTML">Loading Import Mapped JavaScript in HTML</h4>
+<p><code>importmap-rails</code> provides a <code>javascript_importmap_tags</code> helper which renders
+all the required tags to load the files declared in <code>config/importmap.rb</code>.</p>
+<p>In your application's <code>&lt;head&gt;</code>, add:</p>
+<pre class="code xml"><code class="xml">&lt;%= javascript_importmap_tags %&gt;
+</code></pre>
+<p>Based on the above <code>config/importmap.rb</code> file, the below HTML will be rendered:</p>
+<pre class="code xml"><code class="xml">&lt;script type=&quot;importmap&quot; data-turbo-track=&quot;reload&quot;&gt;
+  {
+    &quot;imports&quot;: {
+      &quot;application&quot;: &quot;/assets/application-6ffc895c.js&quot;,
+      &quot;@rails/actioncable&quot;: &quot;/assets/actioncable.esm-e0ec9819.js&quot;,
+      &quot;@rails/activestorage&quot;: &quot;/assets/activestorage.esm-81bb34bc.js&quot;,
+      &quot;controllers/application&quot;: &quot;/assets/controllers/application-3affb389.js&quot;,
+      &quot;controllers/hello_controller&quot;: &quot;/assets/controllers/hello_controller-708796bd.js&quot;,
+      &quot;controllers&quot;: &quot;/assets/controllers/index-ee64e1f1.js&quot;
+    }
+  }
+&lt;/script&gt;
+
+&lt;link rel=&quot;modulepreload&quot; href=&quot;/assets/application-6ffc895c.js&quot;&gt;
+&lt;link rel=&quot;modulepreload&quot; href=&quot;/assets/actioncable.esm-e0ec9819.js&quot;&gt;
+&lt;link rel=&quot;modulepreload&quot; href=&quot;/assets/activestorage.esm-81bb34bc.js&quot;&gt;
+&lt;link rel=&quot;modulepreload&quot; href=&quot;/assets/controllers/application-3affb389.js&quot;&gt;
+&lt;link
+  rel=&quot;modulepreload&quot;
+  href=&quot;/assets/controllers/hello_controller-708796bd.js&quot;
+/&gt;
+&lt;link rel=&quot;modulepreload&quot; href=&quot;/assets/controllers/index-ee64e1f1.js&quot;&gt;
+
+&lt;script type=&quot;module&quot;&gt;import &quot;application&quot;&lt;/script&gt;
+</code></pre>
+<p>All the files are mapped to their fingerprinted filenames in the import map
+object. <code>&lt;link rel=&quot;modulepreload&quot;&gt;</code>
+<a href="https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/rel/modulepreload">enhances performance</a>
+by preemptively fetching and parsing a JavaScript module.</p>
+<p>The <code>application</code> file is imported as the entry point to your JavaScript
+application. By default, the entry point will always be <code>application</code>. To change
+it, use:</p>
+<pre class="code xml"><code class="xml">&lt;%= javascript_importmap_tags &quot;entry_point&quot; %&gt;
+</code></pre>
+<p>Additional entry points can be declared using:</p>
+<pre class="code xml"><code class="xml">&lt;%= javascript_import_module_tag &quot;entry_point&quot; %&gt;
+</code></pre>
+<h4 id="When_Should_You_Use_A_JavaScript_Import_Map_">When Should You Use A JavaScript Import Map?</h4>
+<p><code>importmap-rails</code> is ideal for Rails applications that:</p>
+<ul>
+<li>Do not require complex JavaScript features like transpiling or bundling.</li>
+<li>Use modern JavaScript without relying on tools like
+<a href="https://esbuild.github.io">ESBuild</a>.</li>
+<li>Are able to serve assets over HTTP/2.</li>
+</ul>
+<h3 id="Bundling_and_Transpiling_JavaScript">Bundling and Transpiling JavaScript</h3>
+<p>If your application's JavaScript requires a <em>build</em> step, use the
+[<code>jsbundling-rails</code>][] gem.</p>
+<p>It supports a number of bundlers such as <a href="https://bun.sh">Bun</a>,
+<a href="https://esbuild.github.io/">esbuild</a>, <a href="https://rollupjs.org/">rollup.js</a>, and
+<a href="https://webpack.js.org/">Webpack</a>. See the
+[Readme]) for
+further details.</p>
+<p>The bundlers are configured to build files from <code>app/javascript/</code>
+by default, and the output will be written to <code>app/assets/builds/</code>
+where Propshaft will pick it up for fingerprinting and delivery.</p>
+<p>Include <code>jsbundling-rails</code> with one of the supported builders in a new Rails app
+using:</p>
+<pre class="code ruby"><code class="ruby"><span class='gvar'>$ </span><span class='id identifier rubyid_rails'>rails</span> <span class='id identifier rubyid_new'>new</span> <span class='id identifier rubyid_myapp'>myapp</span> <span class='op'>-</span><span class='id identifier rubyid_j'>j</span> [<span class='id identifier rubyid_bun'>bun</span><span class='op'>|</span><span class='id identifier rubyid_esbuild'>esbuild</span><span class='op'>|</span><span class='id identifier rubyid_rollup'>rollup</span><span class='op'>|</span><span class='id identifier rubyid_webpack'>webpack</span>]</code></pre>
+<h4 id="Using_jsbundling_rails_">Using <code>jsbundling-rails</code></h4>
+<p>Install <code>jsbundling-rails</code> to configure your desired builder:</p>
+<pre class="code ruby"><code class="ruby"><span class='gvar'>$ </span><span class='id identifier rubyid_bundle'>bundle</span> <span class='id identifier rubyid_add'>add</span> <span class='id identifier rubyid_jsbundling'>jsbundling</span><span class='op'>-</span><span class='id identifier rubyid_rails'>rails</span>
+<span class='gvar'>$ </span><span class='id identifier rubyid_bin'>bin</span><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>rails javascript:install:[bun|esbuild|rollup|webpack]</span></code></pre>
+<p>This will configure a <code>package.json</code> file and set up a <code>build</code> script within it.
+You can now use your chosen builder to manage your JavaScript.</p>
+<p>TIP: Use <code>bin/dev</code> to run your server in development. This will invoke the
+<code>build</code> script with the <code>--watch</code> flag so your JavaScript updates automatically
+when you edit your files.</p>
+<p>In production, the gem hooks into Rails' <code>assets:precompile</code> task to build your
+JavaScript. This way, no extra deployment steps are required to deliver
+JavaScript using <code>jsbundling-rails</code>.</p>
+<h4 id="When_Should_You_Bundle_JavaScript_">When Should You Bundle JavaScript?</h4>
+<p>Bundling JavaScript using <code>jsbundling-rails</code> is ideal for Rails applications
+that:</p>
+<ul>
+<li>Require modern JavaScript features like ES6+, TypeScript, or JSX.</li>
+<li>Need to leverage bundler-specific optimizations like tree-shaking, code
+splitting, or minification.</li>
+<li>Use libraries or frameworks that depend on a build step — such as
+<a href="https://www.typescriptlang.org/">TypeScript</a>, or React JSX.</li>
+</ul>
+<h3 id="Bundling_and_Transpiling_CSS">Bundling and Transpiling CSS</h3>
+<p>To bundle and transpile CSS in your Rails application, you can use the
+[<code>cssbundling-rails</code>][] gem.</p>
+<p>It supports a number of CSS processors and frameworks such as
+<a href="https://tailwindcss.com/">Tailwind CSS</a>,
+<a href="https://getbootstrap.com/">Bootstrap</a>, <a href="https://bulma.io/">Bulma</a>,
+<a href="https://postcss.org/">PostCSS</a>, and <a href="https://sass-lang.com/">Dart Sass</a>. See
+the [Readme]) for
+further details.</p>
+<p>The output from your CSS preprocessor will be written to <code>app/assets/builds/</code>
+where Propshaft will pick it up for fingerprinting and delivery.</p>
+<p>Include <code>cssbundling-rails</code> with one of the supported preprocessors in a new
+Rails app using:</p>
+<pre class="code ruby"><code class="ruby"><span class='gvar'>$ </span><span class='id identifier rubyid_rails'>rails</span> <span class='id identifier rubyid_new'>new</span> <span class='id identifier rubyid_myapp'>myapp</span> <span class='op'>-</span><span class='op'>-</span><span class='id identifier rubyid_css'>css</span> [<span class='id identifier rubyid_bootstrap'>bootstrap</span><span class='op'>|</span><span class='id identifier rubyid_bulma'>bulma</span><span class='op'>|</span><span class='id identifier rubyid_postcss'>postcss</span>]</code></pre>
+<h4 id="Using_cssbundling_rails_">Using <code>cssbundling-rails</code></h4>
+<p>Install <code>cssbundling-rails</code> to configure your desired tool:</p>
+<pre class="code ruby"><code class="ruby"><span class='gvar'>$ </span><span class='id identifier rubyid_bundle'>bundle</span> <span class='id identifier rubyid_add'>add</span> <span class='id identifier rubyid_cssbundling'>cssbundling</span><span class='op'>-</span><span class='id identifier rubyid_rails'>rails</span>
+<span class='gvar'>$ </span><span class='id identifier rubyid_bin'>bin</span><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>rails css:install:[tailwind|bootstrap|bulma|postcss|sass]</span></code></pre>
+<p>This will configure a <code>package.json</code> file and set up a <code>build:css</code> script within
+it. You can now use your chosen preprocessor to build your CSS.</p>
+<p>NOTE: Use <code>bin/dev</code> to run your server in development. This will invoke the
+<code>build:css</code> script with the <code>--watch</code> flag so your CSS updates automatically
+when you edit your files.</p>
+<p>In production, the gem hooks into Rails' <code>assets:precompile</code> task to build your
+CSS. This way, no extra deployment steps are required to deliver CSS
+using <code>cssbundling-rails</code>.</p>
+<h4 id="When_Should_You_Bundle_Your_CSS_">When Should You Bundle Your CSS?</h4>
+<p><code>cssbundling-rails</code> is ideal for Rails applications that:</p>
+<ul>
+<li>Use CSS frameworks like <a href="https://tailwindcss.com/">Tailwind CSS</a>,
+<a href="https://getbootstrap.com/">Bootstrap</a>, or <a href="https://bulma.io/">Bulma</a> that
+require processing during development or deployment.</li>
+<li>Need advanced CSS preprocessing provided by tools like
+<a href="https://postcss.org/">PostCSS</a> or <a href="https://sass-lang.com/">Dart Sass</a>
+plugins.</li>
+</ul>
+<p>NOTE: Using Tailwind CSS and Dart Sass through <code>cssbundling-rails</code> introduces a
+Node.js dependency. This makes it a good choice for applications already relying
+on Node for JavaScript processing with gems like <code>jsbundling-rails</code>. However, if
+you're using <a href="https://github.com/rails/importmap-rails"><code>importmap-rails</code></a> for
+JavaScript and prefer to avoid Node.js, standalone alternatives like
+<a href="https://github.com/rails/dartsass-rails"><code>dartsass-rails</code></a> or
+<a href="https://github.com/rails/tailwindcss-rails"><code>tailwindcss-rails</code></a> offer a
+simpler setup.</p>
+<h2 id="Serving_Assets">Serving Assets</h2>
+<p>Propshaft serves assets differently in the development and production
+environment.</p>
+<h3 id="Assets_In_Development">Assets In Development</h3>
+<p>Rails and Propshaft are configured differently in development to allow rapid
+iteration without manual intervention.</p>
+<h4 id="No_Caching">No Caching</h4>
+<p>In development, Rails does not cache assets. When you modify assets, Rails will
+always serve the latest version from the file system. There's no need to worry
+about versioning or fingerprinting because caching is skipped entirely. Browsers
+will automatically pull in the latest version each time you reload the page.</p>
+<h4 id="Automatic_Reloading_of_Assets">Automatic Reloading of Assets</h4>
+<p>Propshaft automatically checks for updates to assets like JavaScript, CSS, or
+images with every request. This means you can edit these files, reload the
+browser, and instantly see the changes without needing to restart the Rails
+server.</p>
+<h4 id="Improving_Performance_With_a_File_Watcher">Improving Performance With a File Watcher</h4>
+<p>In development, Propshaft checks if any assets have been updated before each
+request, using the application's file watcher (by default,
+<code>ActiveSupport::FileUpdateChecker</code>).</p>
+<p>If you have a large number of assets, you can improve performance by adding the
+<code>listen</code> gem to your bundle and configuring the following setting in
+<code>config/environments/development.rb</code>:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_file_watcher'>file_watcher</span> <span class='op'>=</span> <span class='const'><a href="ActiveSupport.html" title="ActiveSupport (module)">ActiveSupport</a></span><span class='op'>::</span><span class='const'><a href="ActiveSupport/EventedFileUpdateChecker.html" title="ActiveSupport::EventedFileUpdateChecker (class)">EventedFileUpdateChecker</a></span></code></pre>
+<p>This will reduce the overhead of checking for file updates and improve
+performance during development.</p>
+<h3 id="Assets_In_Production">Assets In Production</h3>
+<p>In production, Rails serves assets with caching enabled to optimize performance,
+ensuring that your application can handle high traffic efficiently.</p>
+<h4 id="Precompiling_Assets">Precompiling Assets</h4>
+<p>Precompilation processes all assets through the asset pipeline and writes them
+to the <code>public/assets/</code> directory, ready to be served. It's typically run during
+deployment to production to ensure that the latest versions of the assets are
+served.</p>
+<p>To invoke precompilation, run:</p>
+<pre class="code bash"><code class="bash">$ RAILS_ENV=production rails assets:precompile
+</code></pre>
+<p>When precompiling assets for production as part of a build step that does not
+need access to the production secrets, set the <code>SECRET_KEY_BASE_DUMMY</code>
+<a href="https://en.wikipedia.org/wiki/Environment_variable">environment variable</a> to any value. This will trigger the use of a randomly
+generated
+<a href="https://api.rubyonrails.org/classes/Rails/Application.html#method-i-secret_key_base"><code>secret_key_base</code></a>
+that’s stored in a temporary file.</p>
+<pre class="code bash"><code class="bash">$ RAILS_ENV=production SECRET_KEY_BASE_DUMMY=1 rails assets:precompile
+</code></pre>
+<p>WARNING: When precompiled assets are present in the development environment, the
+application will serve those directly. As such, any changes you make to your
+source assets won't be reflected until the precompiled assets are updated. Run
+<code>bin/rails assets:clobber</code> to delete your precompiled assets which will force
+Rails to recompile the assets on the fly, reflecting the latest changes.</p>
+<h4 id="Caching_Headers">Caching Headers</h4>
+<p>Precompiled assets are served directly by your web server. The request does not
+go through the Rails stack.</p>
+<p>As such, we need to set cache headers in the web server to get the benefit of
+fingerprinting the filenames. We can set the cache expiry to be far in the
+future because the filename will change when the asset changes, so there's no
+risk of serving stale assets.</p>
+<p>Here are example configurations for Apache and Nginx.</p>
+<p><strong>For Apache</strong>:</p>
+<pre class="code apache"><code class="apache"># The Expires* directives require the Apache module
+# `mod_expires` to be enabled.
+&lt;Location /assets/&gt;
+  # Use of ETag is discouraged when Last-Modified is present
+  Header unset ETag
+  FileETag None
+  # RFC says only cache for 1 year
+  ExpiresActive On
+  ExpiresDefault &quot;access plus 1 year&quot;
+&lt;/Location&gt;
+</code></pre>
+<p><strong>For NGINX</strong>:</p>
+<pre class="code nginx"><code class="nginx">location ~ ^/assets/ {
+  expires 1y;
+  add_header Cache-Control public;
+
+  add_header ETag &quot;&quot;;
+}
+</code></pre>
+<h2 id="Using_A_CDN_to_Serve_Assets">Using A CDN to Serve Assets</h2>
+<p>CDN stands for
+<a href="https://en.wikipedia.org/wiki/Content_delivery_network">Content Delivery Network</a>.
+A CDN caches assets in <em>nodes</em> all over the world. When a browser requests an
+asset, a cached copy will be served from a node geographically close to it.</p>
+<p>It's best practice to place a CDN in front of your Rails application to serve
+assets in production.</p>
+<h3 id="An_Overview_of_a_CDN">An Overview of a CDN</h3>
+<p>A CDN sits <em>in front</em> of your Rails application and is accessed via its own URL
+(usually a subdomain on your application's domain name). The CDN's &quot;origin&quot;
+server is set to your Rails application.</p>
+<p>When a browser requests an asset from the CDN and the file isn't cached, it will
+request the file from your server and cache it.</p>
+<p>For example, if your Rails application is running at <code>yourrailsapp.com</code> and your
+CDN is configured at <code>my-cdn-subdomain.fictional-cdn.com</code>, then when a request
+is made to <code>my-cdn-subdomain.fictional-cdn.com/assets/smile.png</code>, the CDN will
+query your server once at <code>yourrailsapp.com/assets/smile.png</code> and cache the
+request.</p>
+<p>The next request to the CDN that comes in to the same URL will return the cached
+copy. When an asset exists in the CDN cache, the request never touches your
+Rails server. Since the cache is geographically close to the request's origin,
+the CDN fulfills the request faster than your Rails server. It also reduces the
+load on your application server.</p>
+<h3 id="Configuring_the_CDN">Configuring the CDN</h3>
+<p>To set up CDN, your application needs to be running in production on the
+internet at a publicly available URL.</p>
+<p>Next, you'll need to sign up for a CDN service from a cloud hosting provider.
+Configure the &quot;origin&quot; of the CDN to point back at your Rails application's URL.
+Check your provider for documentation on configuring the origin server.</p>
+<p>The CDN you provisioned should give you a custom subdomain for your application
+such as <code>my-cdn-subdomain.fictional-cdn.com</code> (you can also use a CNAME DNS
+record to point at the CDN from a subdomain of your main application. For
+example: <code>assets.yourrailsapp.com</code> can point at
+<code>my-cdn-subdomain.fictional-cdn.com</code> using a CNAME DNS record).</p>
+<p>Once you have configured your CDN server, you need to tell browsers to use your
+CDN to grab assets instead of your Rails server directly. Configure Rails to set
+your CDN as the asset host instead of using a relative path.</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># config/environments/production.rb
+</span>
+<span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_asset_host'>asset_host</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>my-cdn-subdomain.fictional-cdn.com</span><span class='tstring_end'>&quot;</span></span></code></pre>
+<p>NOTE: You only need to provide the &quot;host&quot;, this is the subdomain and root
+domain, you do not need to specify a protocol or &quot;scheme&quot; such as <code>http://</code> or
+<code>https://</code>. When a web page is requested, the protocol in the link to your asset
+that is generated will match how the webpage is accessed by default.</p>
+<p>You can also set your CDN host through an <a href="https://en.wikipedia.org/wiki/Environment_variable">environment variable</a>:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_asset_host'>asset_host</span> <span class='op'>=</span> <span class='const'>ENV</span>[<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>CDN_HOST</span><span class='tstring_end'>&quot;</span></span>]</code></pre>
+<p>Once you have configured your server and your CDN, asset paths from helpers such
+as:</p>
+<pre class="code xml"><code class="xml">&lt;%= asset_path(&#39;smile.png&#39;) %&gt;
+</code></pre>
+<p>will be rendered as full CDN URLs like
+<code>http://my-cdn-subdomain.fictional-cdn.com/assets/smile-f34hb34.png</code>.</p>
+<p>If the CDN has a copy of <code>smile-f34hb34.png</code>, it will serve it to the browser,
+and the origin server won't even know it was requested. If the CDN does not have
+a copy, it will try to find it at the &quot;origin&quot;
+<code>example.com/assets/smile-f34hb34.png</code>, and then store it for future use.</p>
+<p>If you want to serve only some assets from your CDN, you can use custom <code>:host</code>
+option for your asset helper, which overwrites the value set in
+[<code>config.action_controller.asset_host</code>][].</p>
+<pre class="code xml"><code class="xml">&lt;%= asset_path &#39;image.png&#39;, host: &#39;my-cdn-subdomain.fictional-cdn.com&#39; %&gt;
+</code></pre>
+<h4 id="The_Cache_Control_Header">The <code>Cache-Control</code> Header</h4>
+<p>The [<code>Cache-Control</code>][] header describes how a request can be cached. When no
+CDN is used, a browser will use this information to cache contents. Generally we
+want our Rails server to tell our CDN (and browser) that the asset is &quot;public&quot;.
+Also we want to set <code>max-age</code> which is how long the cache will store the object
+before invalidating the cache. The <code>max-age</code> value is set to seconds with a
+maximum possible value of <code>31536000</code>, which is one year because the
+fingerprinted filename ensures stale assets are never served.</p>
+<p>Set this header in your Rails application:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># config/environments/production.rb
+</span>
+<span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_public_file_server'>public_file_server</span>.<span class='id identifier rubyid_headers'>headers</span> <span class='op'>=</span> {
+  <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>cache-control</span><span class='tstring_end'>&quot;</span></span> <span class='op'>=&gt;</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>public, max-age=31536000</span><span class='tstring_end'>&quot;</span></span>
+}</code></pre>
+<p>Now when your application serves an asset in production, the CDN will store the
+asset for up to a year. Since most CDNs also cache headers of the request, this
+<code>Cache-Control</code> will be passed along to all future browsers seeking this asset.
+The browser then knows that it can store this asset for a very long time before
+needing to re-request it.</p>
+<div id='footer'></div>
+</div> <!-- content  -->
+</div> <!-- y_main   -->
+</body>
+</html>

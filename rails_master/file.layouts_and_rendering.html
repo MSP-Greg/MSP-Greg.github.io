@@ -1,0 +1,1144 @@
+<!DOCTYPE html>
+<html>
+<head>
+
+<meta charset='UTF-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1.0, user-scalable=no'>
+<meta name='apple-touch-fullscreen' content='yes'>
+<meta name='mobile-web-app-capable' content='yes'>
+<meta name='apple-mobile-web-app-status-bar-style' content='rgba(228,228,228,1.0)'>
+
+<title>File: Layouts and Rendering &mdash; Rails main</title>
+
+<link rel='stylesheet'  type='text/css' href='../css/y_fonts.css' />
+<link rel='stylesheet'  type='text/css' href='../css/highlight.github.css' />
+<link rel='stylesheet'  type='text/css' href='../css/y_style.css' />
+<link rel='stylesheet'  type='text/css' href='../css/y_list.css' />
+<link rel='stylesheet'  type='text/css' href='../css/y_color.css' />
+
+<script type='text/javascript'>
+  var pathId = "layouts_and_rendering",
+    relpath = '';
+
+  var t2Info = {
+    CSEP: '.',
+    ISEP: '#',
+    NSEP: '::'
+  };
+</script>
+
+<script type='text/javascript' charset='utf-8' src='../js/highlight.pack.js'></script>
+<script type='text/javascript' charset='utf-8' src='../js/y_app.js'></script>
+
+</head>
+<body>
+<svg id='y_wait' class viewBox='0 0 90 90'></svg>
+<div id='settings' class='hidden'></div>
+<div id='y_list' class='d h'>
+  <header id='list_header'></header>
+  <nav id= 'list_nav' class='y_nav l_nav'>
+    <ul id='list_items'></ul>
+  </nav>
+</div>
+<div id='y_toc' class='f h'>
+  <header id='toc_header'></header>
+  <nav id= 'toc_nav' class='y_nav t_nav'>
+  <ol id='toc_items'></ol>
+  </nav>
+</div>
+<div id='y_main' tabindex='-1'>
+  <header id='y_header'>
+    <div id='y_menu'>
+      <a id='home_no_xhr' href='/'>Home</a> &raquo; 
+      <a href='.'>Rails main</a> &raquo; 
+      <a href='_index.html'>Index</a> &raquo; 
+      <span class='title'><a id='t2_doc_top' href='#'>File: Layouts and Rendering&nbsp;&#x25B2;</a></span>
+          </div>
+
+    <a id='list_href' href="class_list.html"></a>
+    <div id='y_measure_em' class='y_measure'></div>
+    <div id='y_measure_vh' class='y_measure'></div>
+    <span id='y_measure_50pre' class='y_measure'><code>123456789_123456789_123456789_123456789_123456789_</code></span>
+  </header>
+<div id='content' class='file'>
+<p><strong>DO NOT READ THIS FILE ON GITHUB, GUIDES ARE PUBLISHED ON <a href="https://guides.rubyonrails.org">https://guides.rubyonrails.org</a>.</strong></p>
+<h1 id="Layouts_and_Rendering_in_Rails_">Layouts and Rendering in <a href="Rails.html" title="Rails (module)"><code>Rails</code></a></h1>
+<p>This guide covers the rendering features of Action Controller and its
+relationship with Action View.</p>
+<p>After reading this guide, you will know:</p>
+<ul>
+<li>How to use the various rendering methods built into <a href="Rails.html" title="Rails (module)"><code>Rails</code></a>.</li>
+<li>How to render views in multiple formats and variants.</li>
+<li>How to register custom MIME types and render responses using them.</li>
+<li>How to set the layout in <a href="Rails.html" title="Rails (module)"><code>Rails</code></a> controllers.</li>
+</ul>
+<hr />
+<h2 id="Introduction">Introduction</h2>
+<p>In this guide, we'll focus on the relationship between the <strong>Controller</strong> and
+the <strong>View</strong>, and the process of rendering a response to send back to the
+client. You'll need a basic understanding of
+<a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Overview">HTTP requests and responses</a>,
+<a href="action_view_overview.html">Action View</a>,
+<a href="action_controller_overview.html">Rails controller conventions</a>, and
+<a href="routing.html">Rails routing</a>.</p>
+<p>The controller is responsible for orchestrating how an HTTP request is handled
+in <a href="Rails.html" title="Rails (module)"><code>Rails</code></a>. It reads the parameters from an incoming request, then hands off to
+the model layer for any complex business logic. Finally, it hands off to the
+view to send a response back to the user.</p>
+<p>There are four ways to create an HTTP response in a <a href="Rails.html" title="Rails (module)"><code>Rails</code></a> controller:</p>
+<ul>
+<li><a href="https://api.rubyonrails.org/classes/ActionController/Rendering.html#method-i-render"><code>render</code></a> to create a full response with a body, usually
+with a <code>2xx</code> status code.</li>
+<li>[<code>respond_to</code>][] to enable rendering of multiple formats based on the HTTP
+request's <code>Accept</code> header.</li>
+<li>[<code>redirect_to</code>][] to redirect the user to another path using an HTTP redirect
+status code.</li>
+<li>[<code>head</code>][] to create a response consisting solely of HTTP headers without a
+body.</li>
+</ul>
+<p>In this guide, we will focus on the <code>render</code> and <code>respond_to</code> methods. Consult
+the <a href="action_controller_overview.html">Action Controller guide</a> for details on
+<code>redirect_to</code> and <code>head</code>.</p>
+<h2 id="Rendering_Responses">Rendering Responses</h2>
+<p>The <a href="https://api.rubyonrails.org/classes/ActionController/Rendering.html#method-i-render"><code>render</code></a> method is the primary workhorse to create HTTP
+responses in <a href="Rails.html" title="Rails (module)"><code>Rails</code></a>. It's used to create a fully-formed response with a body
+which usually contains an HTML document.</p>
+<h3 id="The_Basics">The Basics</h3>
+<p>Consider the below controller class and the route pointing to it. We also have a
+view for the <code>index</code> action.</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># app/controllers/books_controller.rb
+</span>
+<span class='kw'>class</span> <span class='const'>BooksController</span> <span class='op'>&lt;</span> <span class='const'>ApplicationController</span>
+  <span class='kw'>def</span> <span class='id identifier rubyid_index'>index</span>
+    <span class='id identifier rubyid_render'>render</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>index</span><span class='tstring_end'>&quot;</span></span>
+  <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<pre class="code ruby"><code class="ruby"><span class='comment'># config/routes.rb
+</span>
+<span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_application'><a href="Rails.html#application-class_method" title="Rails.application (method)">application</a></span>.<span class='id identifier rubyid_routes'>routes</span>.<span class='id identifier rubyid_draw'>draw</span> <span class='kw'>do</span>
+  <span class='id identifier rubyid_resources'>resources</span> <span class='symbeg'>:</span><span class='id identifier rubyid_books'>books</span>
+<span class='kw'>end</span></code></pre>
+<pre class="code xml"><code class="xml">&lt;%# app/views/books/index.html.erb -%&gt;
+
+&lt;h1&gt;Books are coming soon!&lt;/h1&gt;
+</code></pre>
+<p>Rails will automatically look for the specified view in the corresponding view
+folder for the controller. Navigating to <code>/books</code> will render the heading &quot;Books
+are coming soon!&quot;.</p>
+<p>Next, we enhance the action by loading all <code>Book</code> records from our database to
+render in the view.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>BooksController</span> <span class='op'>&lt;</span> <span class='const'>ApplicationController</span>
+  <span class='kw'>def</span> <span class='id identifier rubyid_index'>index</span>
+    <span class='ivar'>@books</span> <span class='op'>=</span> <span class='const'>Book</span>.<span class='id identifier rubyid_all'>all</span>
+    <span class='id identifier rubyid_render'>render</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>index</span><span class='tstring_end'>&quot;</span></span>
+  <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<p>The view to display all the books might look like:</p>
+<pre class="code xml"><code class="xml">&lt;h1&gt;Books&lt;/h1&gt;
+
+&lt;table&gt;
+  &lt;thead&gt;
+    &lt;tr&gt;
+      &lt;th&gt;Name&lt;/th&gt;
+      &lt;th&gt;Synopsis&lt;/th&gt;
+      &lt;th colspan=&quot;3&quot;&gt;&lt;/th&gt;
+    &lt;/tr&gt;
+  &lt;/thead&gt;
+
+  &lt;tbody&gt;
+    &lt;% @books.each do |book| %&gt;
+      &lt;tr&gt;
+        &lt;td&gt;&lt;%= book.name %&gt;&lt;/td&gt;
+        &lt;td&gt;&lt;%= book.synopsis %&gt;&lt;/td&gt;
+        &lt;td&gt;&lt;%= link_to &quot;Show&quot;, book %&gt;&lt;/td&gt;
+        &lt;td&gt;&lt;%= link_to &quot;Edit&quot;, edit_book_path(book) %&gt;&lt;/td&gt;
+        &lt;td&gt;&lt;%= link_to &quot;Destroy&quot;, book, data: { turbo_method: :delete, turbo_confirm: &quot;Are you sure?&quot; } %&gt;&lt;/td&gt;
+      &lt;/tr&gt;
+    &lt;% end %&gt;
+  &lt;/tbody&gt;
+&lt;/table&gt;
+
+&lt;br&gt;
+
+&lt;%= link_to &quot;New book&quot;, new_book_path %&gt;
+</code></pre>
+<p>We'll now see this table at <code>/books</code>.</p>
+<h4 id="Conventional_Rendering">Conventional Rendering</h4>
+<p>Rails will conventionally render the view with the same name as the action —
+<code>render</code> doesn't need to be called manually.</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># app/controllers/books_controller.rb
+</span>
+<span class='kw'>class</span> <span class='const'>BooksController</span> <span class='op'>&lt;</span> <span class='const'>ApplicationController</span>
+  <span class='comment'># Automatically renders `app/views/books/index.html.erb`
+</span>  <span class='kw'>def</span> <span class='id identifier rubyid_index'>index</span>
+    <span class='ivar'>@books</span> <span class='op'>=</span> <span class='const'>Book</span>.<span class='id identifier rubyid_all'>all</span>
+  <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<p>You only need to explicitly call <code>render</code> in the action to customize responses
+as described in the next section.</p>
+<h3 id="Rendering_Templates">Rendering Templates</h3>
+<p><code>render</code> accepts options to render a different template within a controller
+action, or set the HTTP response code.</p>
+<pre class="code ruby#6"><code class="ruby#6">def update
+  @book = Book.find(params[:id])
+  if @book.update(book_params)
+    redirect_to @book
+  else
+    render &quot;edit&quot;, status: :unprocessable_content
+  end
+end
+</code></pre>
+<p>You can also use a symbol instead of a string to specify the name of the
+template:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_render'>render</span> <span class='symbeg'>:</span><span class='id identifier rubyid_edit'>edit</span><span class='comma'>,</span> <span class='label'>status:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_unprocessable_content'>unprocessable_content</span></code></pre>
+<p>You can use the <code>action:</code> option to be more explicit:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_render'>render</span> <span class='label'>action:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_edit'>edit</span><span class='comma'>,</span> <span class='label'>status:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_unprocessable_content'>unprocessable_content</span></code></pre>
+<p>NOTE: We render with the HTTP status
+<a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/422"><code>422 Unprocessable Content</code></a>
+in the above example because it's the idiomatically correct HTTP response code
+for a form submission error. It's also required by the
+<a href="https://turbo.hotwired.dev">Turbo</a> JavaScript library which Rails includes by
+default.</p>
+<p>To render a template which belongs to a different controller, you can use its
+relative path from the <code>app/views/</code> directory. For example, render
+<code>app/views/products/show.html.erb</code> from the <code>BooksController</code> using:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_render'>render</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>products/show</span><span class='tstring_end'>&quot;</span></span></code></pre>
+<p>Optionally, you can include the <code>template:</code> keyword argument:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_render'>render</span> <span class='label'>template:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>products/show</span><span class='tstring_end'>&quot;</span></span></code></pre>
+<p>NOTE: <code>render :edit</code>, <code>render action: :edit</code>, and <code>render template: :edit</code> are
+all functionally equivalent. Rails normalizes all 3 method signatures under the
+hood meaning they follow the same code path.</p>
+<p>Rendering a template for a different controller action does not call the method
+corresponding to that controller action. Consider the below example:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>def</span> <span class='id identifier rubyid_edit'>edit</span>
+  <span class='ivar'>@book</span> <span class='op'>=</span> <span class='const'>Book</span>.<span class='id identifier rubyid_find'>find</span>(<span class='id identifier rubyid_params'>params</span>[<span class='symbeg'>:</span><span class='id identifier rubyid_id'>id</span>])
+<span class='kw'>end</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_update'>update</span>
+  <span class='id identifier rubyid_render'>render</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>edit</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>status:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_unprocessable_content'>unprocessable_content</span>
+<span class='kw'>end</span></code></pre>
+<p><code>render &quot;edit&quot;</code> <strong>will not</strong> call the <code>edit</code> method. It will render the
+<code>edit.html.erb</code> template from the context of the <code>update</code> action, meaning
+<code>@book</code> will not be set when the <code>update</code> action is rendered.</p>
+<h3 id="Template_Lookup_Hierarchy">Template Lookup Hierarchy</h3>
+<p>When there isn't an explicit call to <code>render</code>, Rails follows the controller's
+inheritance chain to find the appropriate template. Consider the below
+controllers:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># app/controllers/application_controller.rb
+</span><span class='kw'>class</span> <span class='const'>ApplicationController</span> <span class='op'>&lt;</span> <span class='const'><a href="ActionController.html" title="ActionController (module)">ActionController</a></span><span class='op'>::</span><span class='const'><a href="ActionController/Base.html" title="ActionController::Base (class)">Base</a></span>
+<span class='kw'>end</span>
+
+<span class='comment'># app/controllers/admin_controller.rb
+</span><span class='kw'>class</span> <span class='const'>AdminController</span> <span class='op'>&lt;</span> <span class='const'>ApplicationController</span>
+<span class='kw'>end</span>
+
+<span class='comment'># app/controllers/admin/products_controller.rb
+</span><span class='kw'>class</span> <span class='const'>Admin</span><span class='op'>::</span><span class='const'>ProductsController</span> <span class='op'>&lt;</span> <span class='const'>AdminController</span>
+  <span class='kw'>def</span> <span class='id identifier rubyid_index'>index</span>
+  <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<p>The lookup order for an <code>admin/products#index</code> action will be:</p>
+<ol>
+<li><code>app/views/admin/products/index.html.erb</code></li>
+<li><code>app/views/admin/index.html.erb</code></li>
+<li><code>app/views/application/index.html.erb</code></li>
+</ol>
+<p>If the template is missing from all these locations, an
+<code>ActionView::MissingTemplate</code> error will be raised.</p>
+<h3 id="Inline_render_ing">Inline <code>render</code>ing</h3>
+<p>The <code>render</code> method can be used to define the response body within the
+controller itself. This technique can be used to render responses in a variety of
+formats such as <em>plain text</em>, <em>JSON</em>, <em>XML</em> etc.</p>
+<p>A key difference when rendering inline is that the response is rendered without
+a <a href="action_view_overview.html#layouts">layout</a> by default. For HTML and plain
+text responses, you can use the <code>layout:</code> option to explicitly define a layout
+template; but, all other formats have
+<a href="https://github.com/rails/rails/blob/main/actionpack/lib/action_controller/metal/renderers.rb#L169">custom renderers</a>
+which don't incorporate a layout.</p>
+<p>Let's look at some examples to understand what this means.</p>
+<h4 id="HTML">HTML</h4>
+<p>Use the <code>html:</code> option to render an HTML string inline.</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_render'>render</span> <span class='label'>html:</span> <span class='id identifier rubyid_helpers'>helpers</span>.<span class='id identifier rubyid_tag'>tag</span>.<span class='id identifier rubyid_strong'>strong</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Not Found</span><span class='tstring_end'>&quot;</span></span>)</code></pre>
+<p>The response will be rendered without a layout by default. Use the <code>layout:</code>
+option to render within a layout template:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># Renders within the default layout for the controller,
+</span><span class='comment'># usually: `app/views/layouts/application.html.erb`.
+</span><span class='id identifier rubyid_render'>render</span> <span class='label'>html:</span> <span class='id identifier rubyid_helpers'>helpers</span>.<span class='id identifier rubyid_tag'>tag</span>.<span class='id identifier rubyid_strong'>strong</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Not Found</span><span class='tstring_end'>&quot;</span></span>)<span class='comma'>,</span> <span class='label'>layout:</span> <span class='kw'>true</span>
+
+<span class='comment'># Explicitly define rendering within the `app/views/layouts/admin.html.erb`
+</span><span class='comment'># layout template.
+</span><span class='id identifier rubyid_render'>render</span> <span class='label'>html:</span> <span class='id identifier rubyid_helpers'>helpers</span>.<span class='id identifier rubyid_tag'>tag</span>.<span class='id identifier rubyid_strong'>strong</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Not Found</span><span class='tstring_end'>&quot;</span></span>)<span class='comma'>,</span> <span class='label'>layout:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>admin</span><span class='tstring_end'>&quot;</span></span></code></pre>
+<p>NOTE: There's rarely a good reason to do this in practice. Use a template file
+to render HTML responses.</p>
+<p>WARNING: When using the <code>html:</code> option, HTML entities will be escaped if the
+string is not composed with <code>html_safe</code>-aware APIs.</p>
+<h4 id="Plain_Text">Plain Text</h4>
+<p>You can send plain text, without markup, back to the browser:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_render'>render</span> <span class='label'>plain:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>OK</span><span class='tstring_end'>&quot;</span></span></code></pre>
+<p>To wrap this response in a layout, you'll need a <code>.text.erb</code> layout file and
+then use the <code>layout:</code> option:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># Inserts the text &quot;OK&quot; into the controller&#39;s default layout, usually:
+</span><span class='comment'># `app/views/layouts/application.text.erb`
+</span><span class='id identifier rubyid_render'>render</span> <span class='label'>plain:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>OK</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>layout:</span> <span class='kw'>true</span>
+
+<span class='comment'># Inserts the text &quot;OK&quot; into `app/views/layouts/plain_text_wrapper.text.erb`
+</span><span class='id identifier rubyid_render'>render</span> <span class='label'>plain:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>OK</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>layout:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>plain_text_wrapper</span><span class='tstring_end'>&quot;</span></span></code></pre>
+<h4 id="JSON">JSON</h4>
+<p>Use the <code>json:</code> option to format JSON responses. The supplied object will be
+converted to JSON using <code>to_json</code>:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_render'>render</span> <span class='label'>json:</span> <span class='ivar'>@product</span></code></pre>
+<h4 id="XML">XML</h4>
+<p>XML can be rendered with the <code>xml:</code> option. The supplied object will be
+converted to XML using <code>to_xml</code>:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_render'>render</span> <span class='label'>xml:</span> <span class='ivar'>@product</span></code></pre>
+<h4 id="Raw_Body">Raw Body</h4>
+<p>You can create a response using a raw string using the <code>body:</code> option:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_render'>render</span> <span class='label'>body:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>raw</span><span class='tstring_end'>&quot;</span></span></code></pre>
+<p>WARNING: There's unlikely to be a practical scenario where this option fits the
+bill. Use one of the alternate rendering options such as JSON or XML to create
+structurally sound responses and all the security benefits that come with it.</p>
+<h4 id="Files">Files</h4>
+<p>Rails can render a file from an absolute path. This is useful for rendering
+static files like error pages. ERB and other templating engines are not
+supported in files passed to this option.</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_render'>render</span> <span class='label'>file:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_root'><a href="Rails.html#root-class_method" title="Rails.root (method)">root</a></span><span class='embexpr_end'>}</span><span class='tstring_content'>/public/404.html</span><span class='tstring_end'>&quot;</span></span></code></pre>
+<p>If a layout file matching the file's format exists, it will be rendered within
+that layout by default. For example, the above example will render the
+<code>404.html</code> page within the <code>app/views/layouts/application.html.erb</code> layout. This
+can be disabled using <code>layout: false</code>:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_render'>render</span> <span class='label'>file:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_root'><a href="Rails.html#root-class_method" title="Rails.root (method)">root</a></span><span class='embexpr_end'>}</span><span class='tstring_content'>/public/404.html</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>layout:</span> <span class='kw'>false</span></code></pre>
+<p>NOTE: The layout that a static file is inserted into can be written using a
+templating language like ERB. However, the file supplied to the <code>file:</code> option
+must be static. It will not be processed through a templating engine.</p>
+<p>WARNING: Using the <code>:file</code> option in combination with user input can lead to
+security problems since an attacker could use this action to access security
+sensitive files on your file system.</p>
+<p>TIP: <a href="action_controller_advanced_topics.html#sending-files"><code>send_file</code></a> is
+often a faster and better option if a layout isn't required.</p>
+<h4 id="Rendering_Objects">Rendering Objects</h4>
+<p>Rails can render objects responding to <code>render_in</code>. The <code>render_in</code> method
+signature must accept the <code>view_context</code> (usually an instance of
+<code>ActionView::Base</code>), and arbitrary keyword arguments which can be defined to set
+local variables.</p>
+<p>The object must also define a <code>format</code> method that returns a valid
+<a href="https://api.rubyonrails.org/classes/Mime.html#method-c-5B-5D">Mime key</a>.</p>
+<p>NOTE: See the <a href="#custom-mime-types">Custom MIME types</a> section below for further
+details on Mime keys.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Greeting</span>
+  <span class='id identifier rubyid_include'>include</span> <span class='const'><a href="ActionView.html" title="ActionView (module)">ActionView</a></span><span class='op'>::</span><span class='const'><a href="ActionView/Helpers.html" title="ActionView::Helpers (module)">Helpers</a></span><span class='op'>::</span><span class='const'><a href="ActionView/Helpers/TagHelper.html" title="ActionView::Helpers::TagHelper (module)">TagHelper</a></span>
+
+  <span class='kw'>def</span> <span class='id identifier rubyid_render_in'>render_in</span>(<span class='id identifier rubyid_view_context'>view_context</span><span class='comma'>,</span> <span class='op'>**</span><span class='id identifier rubyid_options'>options</span>)
+    <span class='id identifier rubyid_name'>name</span> <span class='op'>=</span> <span class='id identifier rubyid_options'>options</span>[<span class='symbeg'>:</span><span class='id identifier rubyid_locals'>locals</span>][<span class='symbeg'>:</span><span class='id identifier rubyid_name'>name</span>] <span class='op'>||</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>world</span><span class='tstring_end'>&quot;</span></span>
+    <span class='id identifier rubyid_view_context'>view_context</span>.<span class='id identifier rubyid_render'>render</span> <span class='label'>html:</span> <span class='id identifier rubyid_tag'>tag</span>.<span class='id identifier rubyid_h1'>h1</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Hello, </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_name'>name</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>)
+  <span class='kw'>end</span>
+
+  <span class='kw'>def</span> <span class='id identifier rubyid_format'>format</span>
+    <span class='symbeg'>:</span><span class='id identifier rubyid_html'>html</span>
+  <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<p>Render the above object in a controller action using:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_render'>render</span> <span class='const'>Greeting</span>.<span class='id identifier rubyid_new'>new</span>
+<span class='comment'># =&gt; &lt;h1&gt;Hello, world&lt;/h1&gt;</span></code></pre>
+<p>Pass a local variable to the object as:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_render'>render</span> <span class='const'>Greeting</span>.<span class='id identifier rubyid_new'>new</span><span class='comma'>,</span> <span class='label'>name:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Rails</span><span class='tstring_end'>&quot;</span></span>
+<span class='comment'># =&gt; &lt;h1&gt;Hello, Rails&lt;/h1&gt;</span></code></pre>
+<p>This calls <code>render_in</code> on the provided object with the current <a href="https://api.rubyonrails.org/classes/ActionView/Base.html">view context</a>.
+You can specify the <code>renderable:</code> option to be more explicit:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_render'>render</span> <span class='label'>renderable:</span> <span class='const'>Greeting</span>.<span class='id identifier rubyid_new'>new</span><span class='comma'>,</span> <span class='label'>name:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Rails</span><span class='tstring_end'>&quot;</span></span>
+<span class='comment'># =&gt; &lt;h1&gt;Hello, Rails&lt;/h1&gt;</span></code></pre>
+<p>Render an ERB template from within your renderable object as:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Greeting</span>
+  <span class='kw'>def</span> <span class='id identifier rubyid_render_in'>render_in</span>(<span class='id identifier rubyid_view_context'>view_context</span><span class='comma'>,</span> <span class='op'>**</span>)
+    <span class='id identifier rubyid_view_context'>view_context</span>.<span class='id identifier rubyid_render'>render</span>(<span class='label'>inline:</span> <span class='heredoc_beg'>&lt;&lt;~ERB</span>.<span class='id identifier rubyid_strip'>strip</span><span class='comma'>,</span> <span class='op'>**</span>)
+<span class='ignored_sp'>      </span><span class='tstring_content'>&lt;h1&gt;Hello, &lt;%= local_assigns[:name] || &quot;world&quot; %&gt;&lt;/h1&gt;
+</span><span class='heredoc_end'>    ERB
+</span>  <span class='kw'>end</span>
+
+  <span class='kw'>def</span> <span class='id identifier rubyid_format'>format</span>
+    <span class='symbeg'>:</span><span class='id identifier rubyid_html'>html</span>
+  <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_render'>render</span> <span class='const'>Greeting</span>.<span class='id identifier rubyid_new'>new</span>
+<span class='comment'># =&gt; &lt;h1&gt;Hello, world&lt;/h1&gt;
+</span>
+<span class='id identifier rubyid_render'>render</span> <span class='const'>Greeting</span>.<span class='id identifier rubyid_new'>new</span><span class='comma'>,</span> <span class='label'>name:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Rails</span><span class='tstring_end'>&quot;</span></span>
+<span class='comment'># =&gt; &lt;h1&gt;Hello, Rails&lt;/h1&gt;</span></code></pre>
+<h4 id="Inline_Templating">Inline Templating</h4>
+<p>ERB or a similar templating string can be rendered inline using the <code>inline:</code>
+option:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_render'>render</span> <span class='label'>inline:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>&lt;% products.each do |p| %&gt;&lt;p&gt;&lt;%= p.name %&gt;&lt;/p&gt;&lt;% end %&gt;</span><span class='tstring_end'>&quot;</span></span></code></pre>
+<p>Other templating engines can be used with the <code>type:</code> option:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_render'>render</span> <span class='label'>inline:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>xml.p &#39;This is a bad idea...&#39;</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>type:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_builder'>builder</span></code></pre>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_render'>render</span> <span class='label'>inline:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>json.content &#39;This is a bad idea...&#39;</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>type:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_jbuilder'>jbuilder</span></code></pre>
+<p>WARNING: There is seldom any good reason to use this technique. Mixing
+templating logic into your controllers defeats the MVC orientation of Rails and
+will make it harder for other developers to follow the logic of your project.
+Use a separate view instead.</p>
+<h3 id="Customizing_Responses">Customizing Responses</h3>
+<p>HTTP responses can be customized by passing additional options to
+<a href="https://api.rubyonrails.org/classes/ActionController/Rendering.html#method-i-render"><code>render</code></a>.</p>
+<h4 id="content_type_"><code>content_type:</code></h4>
+<p>The <code>content_type:</code> option sets the
+<a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Type"><code>content-type</code></a>
+HTTP header for the response. It needs to be set to a valid
+<a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/MIME_types/Common_types">MIME type</a>
+so the browser understands how the response is formatted.</p>
+<p>Rails automatically sets this in most cases. For example, rendering an HTML ERB
+template will set the content type to <code>text/html</code>, and rendering a JSON object
+will set it to <code>application/json</code>.</p>
+<p>It can be explicitly set if needed:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_render'>render</span> <span class='label'>template:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>feed</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>content_type:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>application/rss</span><span class='tstring_end'>&quot;</span></span></code></pre>
+<h4 id="location_"><code>location:</code></h4>
+<p>Use the <code>location</code> option to set the HTTP
+<a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Location"><code>Location</code></a>
+header:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_render'>render</span> <span class='label'>plain:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Redirecting...</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>location:</span> <span class='id identifier rubyid_root_path'>root_path</span><span class='comma'>,</span> <span class='label'>status:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_see_other'>see_other</span></code></pre>
+<p>WARNING: While this is valid code, using
+<a href="action_controller_overview.html#redirecting-requests"><code>redirect_to</code></a>
+is the canonical way to send redirect responses in Rails.</p>
+<h4 id="status_"><code>status:</code></h4>
+<p>Rails automatically sets the HTTP status code — in most cases, this is <code>200 OK</code>.
+Change it by supplying a <code>status:</code>:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_render'>render</span> <span class='label'>status:</span> <span class='int'>500</span>
+<span class='id identifier rubyid_render'>render</span> <span class='label'>status:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_forbidden'>forbidden</span></code></pre>
+<p>Rails understands both numeric status codes and the corresponding symbols shown
+below.</p>
+<table>
+<thead>
+<tr>
+<th>Response Class</th>
+<th>HTTP Status Code</th>
+<th>Symbol</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Informational</strong></td>
+<td>100</td>
+<td>:continue</td>
+</tr>
+<tr>
+<td></td>
+<td>101</td>
+<td>:switching_protocols</td>
+</tr>
+<tr>
+<td></td>
+<td>102</td>
+<td>:processing</td>
+</tr>
+<tr>
+<td></td>
+<td>103</td>
+<td>:early_hints</td>
+</tr>
+<tr>
+<td><strong>Success</strong></td>
+<td>200</td>
+<td>:ok</td>
+</tr>
+<tr>
+<td></td>
+<td>201</td>
+<td>:created</td>
+</tr>
+<tr>
+<td></td>
+<td>202</td>
+<td>:accepted</td>
+</tr>
+<tr>
+<td></td>
+<td>203</td>
+<td>:non_authoritative_information</td>
+</tr>
+<tr>
+<td></td>
+<td>204</td>
+<td>:no_content</td>
+</tr>
+<tr>
+<td></td>
+<td>205</td>
+<td>:reset_content</td>
+</tr>
+<tr>
+<td></td>
+<td>206</td>
+<td>:partial_content</td>
+</tr>
+<tr>
+<td></td>
+<td>207</td>
+<td>:multi_status</td>
+</tr>
+<tr>
+<td></td>
+<td>208</td>
+<td>:already_reported</td>
+</tr>
+<tr>
+<td></td>
+<td>226</td>
+<td>:im_used</td>
+</tr>
+<tr>
+<td><strong>Redirection</strong></td>
+<td>300</td>
+<td>:multiple_choices</td>
+</tr>
+<tr>
+<td></td>
+<td>301</td>
+<td>:moved_permanently</td>
+</tr>
+<tr>
+<td></td>
+<td>302</td>
+<td>:found</td>
+</tr>
+<tr>
+<td></td>
+<td>303</td>
+<td>:see_other</td>
+</tr>
+<tr>
+<td></td>
+<td>304</td>
+<td>:not_modified</td>
+</tr>
+<tr>
+<td></td>
+<td>305</td>
+<td>:use_proxy</td>
+</tr>
+<tr>
+<td></td>
+<td>307</td>
+<td>:temporary_redirect</td>
+</tr>
+<tr>
+<td></td>
+<td>308</td>
+<td>:permanent_redirect</td>
+</tr>
+<tr>
+<td><strong>Client Error</strong></td>
+<td>400</td>
+<td>:bad_request</td>
+</tr>
+<tr>
+<td></td>
+<td>401</td>
+<td>:unauthorized</td>
+</tr>
+<tr>
+<td></td>
+<td>402</td>
+<td>:payment_required</td>
+</tr>
+<tr>
+<td></td>
+<td>403</td>
+<td>:forbidden</td>
+</tr>
+<tr>
+<td></td>
+<td>404</td>
+<td>:not_found</td>
+</tr>
+<tr>
+<td></td>
+<td>405</td>
+<td>:method_not_allowed</td>
+</tr>
+<tr>
+<td></td>
+<td>406</td>
+<td>:not_acceptable</td>
+</tr>
+<tr>
+<td></td>
+<td>407</td>
+<td>:proxy_authentication_required</td>
+</tr>
+<tr>
+<td></td>
+<td>408</td>
+<td>:request_timeout</td>
+</tr>
+<tr>
+<td></td>
+<td>409</td>
+<td>:conflict</td>
+</tr>
+<tr>
+<td></td>
+<td>410</td>
+<td>:gone</td>
+</tr>
+<tr>
+<td></td>
+<td>411</td>
+<td>:length_required</td>
+</tr>
+<tr>
+<td></td>
+<td>412</td>
+<td>:precondition_failed</td>
+</tr>
+<tr>
+<td></td>
+<td>413</td>
+<td>:content_too_large</td>
+</tr>
+<tr>
+<td></td>
+<td>414</td>
+<td>:uri_too_long</td>
+</tr>
+<tr>
+<td></td>
+<td>415</td>
+<td>:unsupported_media_type</td>
+</tr>
+<tr>
+<td></td>
+<td>416</td>
+<td>:range_not_satisfiable</td>
+</tr>
+<tr>
+<td></td>
+<td>417</td>
+<td>:expectation_failed</td>
+</tr>
+<tr>
+<td></td>
+<td>421</td>
+<td>:misdirected_request</td>
+</tr>
+<tr>
+<td></td>
+<td>422</td>
+<td>:unprocessable_content</td>
+</tr>
+<tr>
+<td></td>
+<td>423</td>
+<td>:locked</td>
+</tr>
+<tr>
+<td></td>
+<td>424</td>
+<td>:failed_dependency</td>
+</tr>
+<tr>
+<td></td>
+<td>426</td>
+<td>:upgrade_required</td>
+</tr>
+<tr>
+<td></td>
+<td>428</td>
+<td>:precondition_required</td>
+</tr>
+<tr>
+<td></td>
+<td>429</td>
+<td>:too_many_requests</td>
+</tr>
+<tr>
+<td></td>
+<td>431</td>
+<td>:request_header_fields_too_large</td>
+</tr>
+<tr>
+<td></td>
+<td>451</td>
+<td>:unavailable_for_legal_reasons</td>
+</tr>
+<tr>
+<td><strong>Server Error</strong></td>
+<td>500</td>
+<td>:internal_server_error</td>
+</tr>
+<tr>
+<td></td>
+<td>501</td>
+<td>:not_implemented</td>
+</tr>
+<tr>
+<td></td>
+<td>502</td>
+<td>:bad_gateway</td>
+</tr>
+<tr>
+<td></td>
+<td>503</td>
+<td>:service_unavailable</td>
+</tr>
+<tr>
+<td></td>
+<td>504</td>
+<td>:gateway_timeout</td>
+</tr>
+<tr>
+<td></td>
+<td>505</td>
+<td>:http_version_not_supported</td>
+</tr>
+<tr>
+<td></td>
+<td>506</td>
+<td>:variant_also_negotiates</td>
+</tr>
+<tr>
+<td></td>
+<td>507</td>
+<td>:insufficient_storage</td>
+</tr>
+<tr>
+<td></td>
+<td>508</td>
+<td>:loop_detected</td>
+</tr>
+<tr>
+<td></td>
+<td>510</td>
+<td>:not_extended</td>
+</tr>
+<tr>
+<td></td>
+<td>511</td>
+<td>:network_authentication_required</td>
+</tr>
+</tbody>
+</table>
+<p>NOTE: The mapping between the codes and symbols is
+<a href="https://github.com/rack/rack/blob/main/lib/rack/utils.rb#L590">defined within Rack</a>.
+If you try to render content along with a non-content status code (100-199, 204,
+205, or 304), it will be dropped from the response.</p>
+<h3 id="Inspecting_Responses">Inspecting Responses</h3>
+<p>A response body can be inspected using <code>render_to_string</code>. This method takes the
+same options as <code>render</code>, but instead of setting the response, it returns a
+string containing the response body.</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_json_response'>json_response</span> <span class='op'>=</span> <span class='id identifier rubyid_render_to_string'>render_to_string</span> <span class='label'>formats:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_json'>json</span></code></pre>
+<p>This method doesn't affect the actual rendering of the response. The below
+action will still implicitly render the <code>index</code> view:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>def</span> <span class='id identifier rubyid_index'>index</span>
+  <span class='ivar'>@books</span> <span class='op'>=</span> <span class='const'>Book</span>.<span class='id identifier rubyid_all'>all</span>
+  <span class='id identifier rubyid_json_response'>json_response</span> <span class='op'>=</span> <span class='id identifier rubyid_render_to_string'>render_to_string</span> <span class='label'>formats:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_json'>json</span>
+<span class='kw'>end</span></code></pre>
+<p><code>render_to_string</code> doesn't return any headers, just the response body. Hence,
+options such as <code>status:</code> are ignored.</p>
+<h3 id="Avoiding_Double_Render_Errors">Avoiding Double Render Errors</h3>
+<p>The <code>render</code> method <strong>does not</strong> <code>return</code> from the current scope. Lines after a
+<code>render</code> call will still be executed. Calling <code>render</code> multiple times in the
+same controller action is not allowed and will raise a
+<code>AbstractController::DoubleRenderError</code>.</p>
+<p>For example, this action could trigger a double render error:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>def</span> <span class='id identifier rubyid_index'>index</span>
+  <span class='ivar'>@books</span> <span class='op'>=</span> <span class='const'>Book</span>.<span class='id identifier rubyid_all'>all</span>
+  <span class='kw'>if</span> <span class='const'>Current</span>.<span class='id identifier rubyid_user'>user</span>.<span class='id identifier rubyid_admin?'>admin?</span>
+    <span class='id identifier rubyid_render'>render</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>admin/books/index</span><span class='tstring_end'>&quot;</span></span>
+  <span class='kw'>end</span>
+
+  <span class='id identifier rubyid_render'>render</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>index</span><span class='tstring_end'>&quot;</span></span>
+<span class='kw'>end</span></code></pre>
+<p>If the user is an admin, the <code>render</code> within the <code>if</code> statement will be called,
+but so will <code>render &quot;index&quot;</code>.</p>
+<p>You can fix this by adding an explicit <code>return</code>:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>def</span> <span class='id identifier rubyid_index'>index</span>
+  <span class='ivar'>@books</span> <span class='op'>=</span> <span class='const'>Book</span>.<span class='id identifier rubyid_all'>all</span>
+  <span class='kw'>if</span> <span class='const'>Current</span>.<span class='id identifier rubyid_user'>user</span>.<span class='id identifier rubyid_admin?'>admin?</span>
+    <span class='kw'>return</span> <span class='id identifier rubyid_render'>render</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>admin/books/index</span><span class='tstring_end'>&quot;</span></span>
+  <span class='kw'>end</span>
+
+  <span class='id identifier rubyid_render'>render</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>index</span><span class='tstring_end'>&quot;</span></span>
+<span class='kw'>end</span></code></pre>
+<p>Or by using an <code>else</code> branch:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>def</span> <span class='id identifier rubyid_index'>index</span>
+  <span class='ivar'>@books</span> <span class='op'>=</span> <span class='const'>Book</span>.<span class='id identifier rubyid_all'>all</span>
+  <span class='kw'>if</span> <span class='const'>Current</span>.<span class='id identifier rubyid_user'>user</span>.<span class='id identifier rubyid_admin?'>admin?</span>
+    <span class='id identifier rubyid_render'>render</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>admin/books/index</span><span class='tstring_end'>&quot;</span></span>
+  <span class='kw'>else</span>
+    <span class='id identifier rubyid_render'>render</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>index</span><span class='tstring_end'>&quot;</span></span>
+  <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<p>Implicit rendering is unaffected by this. The controller action will only render
+the conventional template if <code>render</code> wasn't called when the action executed.
+The below example will not raise a double render error and is functionally
+equivalent to the previous example.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>def</span> <span class='id identifier rubyid_index'>index</span>
+  <span class='ivar'>@books</span> <span class='op'>=</span> <span class='const'>Book</span>.<span class='id identifier rubyid_all'>all</span>
+  <span class='kw'>if</span> <span class='const'>Current</span>.<span class='id identifier rubyid_user'>user</span>.<span class='id identifier rubyid_admin?'>admin?</span>
+    <span class='id identifier rubyid_render'>render</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>admin/books/index</span><span class='tstring_end'>&quot;</span></span>
+  <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<h2 id="Multi_Format_Responses">Multi-Format Responses</h2>
+<p>Rails templates
+<a href="action_view_overview.html#templates">can be written in a variety of formats</a>,
+not just HTML. For example, consider the below JSON and XML templates:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># app/views/books/index.json.jbuilder
+</span>
+<span class='id identifier rubyid_json'>json</span>.<span class='id identifier rubyid_array!'>array!</span> <span class='ivar'>@books</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_book'>book</span><span class='op'>|</span>
+  <span class='id identifier rubyid_json'>json</span>.<span class='id identifier rubyid_name'>name</span>(<span class='id identifier rubyid_book'>book</span>.<span class='id identifier rubyid_name'>name</span>)
+  <span class='id identifier rubyid_json'>json</span>.<span class='id identifier rubyid_synopsis'>synopsis</span>(<span class='id identifier rubyid_book'>book</span>.<span class='id identifier rubyid_synopsis'>synopsis</span>)
+<span class='kw'>end</span></code></pre>
+<pre class="code xml"><code class="xml">&lt;%# app/views/books/index.xml.erb -%&gt;
+
+&lt;books&gt;
+  &lt;% @books.each do |book| %&gt;
+  &lt;book&gt;
+    &lt;name&gt;&lt;%= book.name %&gt;&lt;/name&gt;
+    &lt;synopsis&gt;&lt;%= book.synopsis %&gt;&lt;/synopsis&gt;
+  &lt;/book&gt;
+  &lt;% end %&gt;
+&lt;/books&gt;
+</code></pre>
+<p>NOTE: In these examples, we're building the JSON template using
+<a href="action_view_overview.html#jbuilder"><code>jbuilder</code></a> for security and convenience,
+but still using ERB for the XML template. Rails also includes
+<a href="action_view_overview.html#builder"><code>builder</code></a>, which provides a DSL to create
+XML templates if you wish to use it.</p>
+<p>These templates can co-exist alongside an HTML ERB template:</p>
+<pre class="code xml"><code class="xml">&lt;%# app/views/books/index.html.erb -%&gt;
+
+&lt;h1&gt;Books&lt;/h1&gt;
+
+&lt;table&gt;
+  &lt;thead&gt;
+    &lt;tr&gt;
+      &lt;th&gt;Name&lt;/th&gt;
+      &lt;th&gt;Synopsis&lt;/th&gt;
+    &lt;/tr&gt;
+  &lt;/thead&gt;
+
+  &lt;tbody&gt;
+    &lt;% @books.each do |book| %&gt;
+    &lt;tr&gt;
+      &lt;td&gt;&lt;%= book.name %&gt;&lt;/td&gt;
+      &lt;td&gt;&lt;%= book.synopsis %&gt;&lt;/td&gt;
+    &lt;/tr&gt;
+    &lt;% end %&gt;
+  &lt;/tbody&gt;
+&lt;/table&gt;
+</code></pre>
+<p>This means there are 3 template formats available for the <code>index</code> action on the
+<code>BooksController</code>. Without an explicit <code>render</code>, Rails will automatically choose
+the correct format based on the request.</p>
+<p>The request can control the response format by specifying an <code>Accept</code> HTTP
+header with the appropriate
+<a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/MIME_types/Common_types">MIME type</a>:</p>
+<pre class="code ruby"><code class="ruby"><span class='const'>GET</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>books.json HTTP</span><span class='regexp_end'>/</span></span><span class='float'>1.1</span>
+<span class='const'>Accept</span><span class='op'>:</span> <span class='id identifier rubyid_application'>application</span><span class='op'>/</span><span class='id identifier rubyid_json'>json</span></code></pre>
+<p>or it can set an extension on the path:</p>
+<pre class="code ruby"><code class="ruby"><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>books.json
+</span><span class='regexp_end'>/books</span></span>.<span class='id identifier rubyid_xml'>xml</span></code></pre>
+<p>The default format is HTML. For more fine-grained control over formats, Rails
+controllers offer two methods:</p>
+<ul>
+<li>Supplying <code>formats:</code> when calling <code>render</code>.</li>
+<li>Using [<code>respond_to</code>][].</li>
+</ul>
+<h3 id="The_formats_option">The <code>formats:</code> option</h3>
+<p>The <code>formats:</code> option on <code>render</code> overrides any definitions in the request and
+forces the controller to render the specified format:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_render'>render</span> <span class='label'>formats:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_json'>json</span></code></pre>
+<p>An array can be passed to define fallbacks if the template for a given format
+doesn't exist. The below example will attempt to render the JSON template, but
+fall back to XML if it doesn't exist.</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_render'>render</span> <span class='label'>formats:</span> [<span class='symbeg'>:</span><span class='id identifier rubyid_json'>json</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_xml'>xml</span>]</code></pre>
+<p>An <code>ActionView::MissingTemplate</code> error is raised when a template with the
+required format doesn't exist.</p>
+<h3 id="Advanced_Format_Handling_Using_respond_to_">Advanced Format Handling Using <code>respond_to</code></h3>
+<p>[<code>respond_to</code>][] explicitly defines the formats available to the controller.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>BooksController</span> <span class='op'>&lt;</span> <span class='const'>ApplicationController</span>
+  <span class='kw'>def</span> <span class='id identifier rubyid_index'>index</span>
+    <span class='ivar'>@books</span> <span class='op'>=</span> <span class='const'>Book</span>.<span class='id identifier rubyid_all'>all</span>
+
+    <span class='id identifier rubyid_respond_to'>respond_to</span> <span class='symbeg'>:</span><span class='id identifier rubyid_html'>html</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_xml'>xml</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_json'>json</span>
+  <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<p>The above is functionally equivalent to an implicit render when templates for
+all 3 formats exist:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>BooksController</span> <span class='op'>&lt;</span> <span class='const'>ApplicationController</span>
+  <span class='kw'>def</span> <span class='id identifier rubyid_index'>index</span>
+    <span class='ivar'>@books</span> <span class='op'>=</span> <span class='const'>Book</span>.<span class='id identifier rubyid_all'>all</span>
+  <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<p>It can also be expressed using a block:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>BooksController</span> <span class='op'>&lt;</span> <span class='const'>ApplicationController</span>
+  <span class='kw'>def</span> <span class='id identifier rubyid_index'>index</span>
+    <span class='ivar'>@books</span> <span class='op'>=</span> <span class='const'>Book</span>.<span class='id identifier rubyid_all'>all</span>
+
+    <span class='id identifier rubyid_respond_to'>respond_to</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_format'>format</span><span class='op'>|</span>
+      <span class='id identifier rubyid_format'>format</span>.<span class='id identifier rubyid_html'>html</span>
+      <span class='id identifier rubyid_format'>format</span>.<span class='id identifier rubyid_json'>json</span>
+      <span class='id identifier rubyid_format'>format</span>.<span class='id identifier rubyid_xml'>xml</span>
+    <span class='kw'>end</span>
+  <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<p>The above 3 code snippets are functionally equivalent. However, within this
+block structure, you can define custom handling for each format. For example,
+you might want to render a different template for HTML requests:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>BooksController</span> <span class='op'>&lt;</span> <span class='const'>ApplicationController</span>
+  <span class='kw'>def</span> <span class='id identifier rubyid_index'>index</span>
+    <span class='ivar'>@books</span> <span class='op'>=</span> <span class='const'>Book</span>.<span class='id identifier rubyid_all'>all</span>
+
+    <span class='id identifier rubyid_respond_to'>respond_to</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_format'>format</span><span class='op'>|</span>
+      <span class='id identifier rubyid_format'>format</span>.<span class='id identifier rubyid_html'>html</span> { <span class='id identifier rubyid_render'>render</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>carousel</span><span class='tstring_end'>&quot;</span></span> }
+      <span class='id identifier rubyid_format'>format</span>.<span class='id identifier rubyid_json'>json</span>
+      <span class='id identifier rubyid_format'>format</span>.<span class='id identifier rubyid_xml'>xml</span>
+    <span class='kw'>end</span>
+  <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<p>HTML requests will render <code>carousel.html.erb</code>, whereas JSON and XML requests
+will render <code>index.json.jbuilder</code> and <code>index.xml.erb</code> respectively.</p>
+<p>You can even
+<a href="action_controller_overview.html#redirecting-requests">redirect requests</a> based
+on the format:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>BooksController</span> <span class='op'>&lt;</span> <span class='const'>ApplicationController</span>
+  <span class='kw'>def</span> <span class='id identifier rubyid_index'>index</span>
+    <span class='ivar'>@books</span> <span class='op'>=</span> <span class='const'>Book</span>.<span class='id identifier rubyid_all'>all</span>
+
+    <span class='id identifier rubyid_respond_to'>respond_to</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_format'>format</span><span class='op'>|</span>
+      <span class='id identifier rubyid_format'>format</span>.<span class='id identifier rubyid_html'>html</span> { <span class='id identifier rubyid_redirect_to'>redirect_to</span> <span class='id identifier rubyid_books_grid_path'>books_grid_path</span> }
+      <span class='id identifier rubyid_format'>format</span>.<span class='id identifier rubyid_json'>json</span>
+      <span class='id identifier rubyid_format'>format</span>.<span class='id identifier rubyid_xml'>xml</span>
+    <span class='kw'>end</span>
+  <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<p>Now requests for HTML pages will be redirected, but JSON and XML requests will
+be rendered.</p>
+<p>You can create a handler for multiple formats using <code>format.any</code>:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>BooksController</span> <span class='op'>&lt;</span> <span class='const'>ApplicationController</span>
+  <span class='kw'>def</span> <span class='id identifier rubyid_index'>index</span>
+    <span class='ivar'>@books</span> <span class='op'>=</span> <span class='const'>Book</span>.<span class='id identifier rubyid_all'>all</span>
+
+    <span class='id identifier rubyid_respond_to'>respond_to</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_format'>format</span><span class='op'>|</span>
+      <span class='id identifier rubyid_format'>format</span>.<span class='id identifier rubyid_html'>html</span> { <span class='id identifier rubyid_redirect_to'>redirect_to</span> <span class='id identifier rubyid_books_grid_path'>books_grid_path</span> }
+      <span class='id identifier rubyid_format'>format</span>.<span class='id identifier rubyid_any'>any</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_xml'>xml</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_json'>json</span>)
+    <span class='kw'>end</span>
+  <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<p>Omit the format definitions passed to <code>format.any</code> to create a catch-all
+handler. The below example will redirect HTML requests and render the
+appropriate <code>index</code> template for all other request types, where available.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>BooksController</span> <span class='op'>&lt;</span> <span class='const'>ApplicationController</span>
+  <span class='kw'>def</span> <span class='id identifier rubyid_index'>index</span>
+    <span class='ivar'>@books</span> <span class='op'>=</span> <span class='const'>Book</span>.<span class='id identifier rubyid_all'>all</span>
+
+    <span class='id identifier rubyid_respond_to'>respond_to</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_format'>format</span><span class='op'>|</span>
+      <span class='id identifier rubyid_format'>format</span>.<span class='id identifier rubyid_html'>html</span> { <span class='id identifier rubyid_redirect_to'>redirect_to</span> <span class='id identifier rubyid_books_grid_path'>books_grid_path</span> }
+      <span class='id identifier rubyid_format'>format</span>.<span class='id identifier rubyid_any'>any</span>
+    <span class='kw'>end</span>
+  <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<p>If the requested format isn't available when using <code>respond_to</code>, Rails will
+respond with the HTTP status <code>406 Not Acceptable</code>.</p>
+<h3 id="Template_Variants">Template Variants</h3>
+<p>Rails allows you to create multiple variants of the same template. Controllers
+responding to requests from a mobile platform might need to render different
+content than requests from a desktop browser. One strategy to accomplish this is
+to set a request variant.</p>
+<p>Variant names are arbitrary, and can communicate anything from the request's
+platform (<code>:android</code>, <code>:ios</code>, <code>:linux</code>, <code>:macos</code>, <code>:windows</code>) to its device
+(<code>:mobile</code>, <code>:desktop</code>), to the type of user (<code>:admin</code>, <code>:guest</code>, <code>:user</code>).</p>
+<p>The variant name is included in the file's extension.</p>
+<ul>
+<li><code>app/views/books/index.html+mobile.erb</code></li>
+<li><code>app/views/books/index.html+desktop.erb</code></li>
+<li><code>app/views/books/index.html.erb</code></li>
+</ul>
+<p>Render a variant using the <code>variants:</code> option.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>BooksController</span> <span class='op'>&lt;</span> <span class='const'>ApplicationController</span>
+  <span class='kw'>def</span> <span class='id identifier rubyid_index'>index</span>
+    <span class='ivar'>@books</span> <span class='op'>=</span> <span class='const'>Book</span>.<span class='id identifier rubyid_all'>all</span>
+
+    <span class='comment'># `variants:` accepts a single symbol or an array of symbols
+</span>    <span class='id identifier rubyid_render'>render</span> <span class='label'>variants:</span> [<span class='symbeg'>:</span><span class='id identifier rubyid_mobile'>mobile</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_desktop'>desktop</span>]
+  <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<p>Rails will render the first available template variant from the array supplied,
+falling back to the default <code>.html.erb</code> if no matching variant is found.</p>
+<p>Rails automatically renders the appropriate variant when
+<a href="https://api.rubyonrails.org/classes/ActionDispatch/Http/MimeNegotiation.html#method-i-variant-3D"><code>request.variant</code></a>
+is set. It's a good idea to add the logic to set the variant to your
+<code>ApplicationController</code> so all your controllers get this functionality. Rails
+will always render the default template so variants can be added only where
+necessary.</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># app/controllers/concerns/set_request_variant.rb
+</span><span class='kw'>module</span> <span class='const'>SetRequestVariant</span>
+  <span class='id identifier rubyid_extend'>extend</span> <span class='const'><a href="ActiveSupport.html" title="ActiveSupport (module)">ActiveSupport</a></span><span class='op'>::</span><span class='const'><a href="ActiveSupport/Concern.html" title="ActiveSupport::Concern (module)">Concern</a></span>
+
+  <span class='id identifier rubyid_included'>included</span> <span class='kw'>do</span>
+    <span class='id identifier rubyid_before_action'>before_action</span> <span class='symbeg'>:</span><span class='id identifier rubyid_set_request_variant'>set_request_variant</span>
+  <span class='kw'>end</span>
+
+  <span class='id identifier rubyid_private'>private</span>
+    <span class='kw'>def</span> <span class='id identifier rubyid_set_request_variant'>set_request_variant</span>
+      <span class='comment'># App-specific logic to determine which variant is requested
+</span>      <span class='id identifier rubyid_request'>request</span>.<span class='id identifier rubyid_variant'>variant</span> <span class='op'>=</span> <span class='symbeg'>:</span><span class='id identifier rubyid_mobile'>mobile</span> <span class='kw'>if</span> <span class='id identifier rubyid_request'>request</span>.<span class='id identifier rubyid_user_agent'>user_agent</span><span class='op'>&amp;.</span><span class='id identifier rubyid_include?'>include?</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Mobile</span><span class='tstring_end'>&quot;</span></span>)
+    <span class='kw'>end</span>
+<span class='kw'>end</span>
+
+<span class='comment'># app/controllers/application_controller.rb
+</span><span class='kw'>class</span> <span class='const'>ApplicationController</span> <span class='op'>&lt;</span> <span class='const'><a href="ActionController.html" title="ActionController (module)">ActionController</a></span><span class='op'>::</span><span class='const'><a href="ActionController/Base.html" title="ActionController::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_include'>include</span> <span class='const'>SetRequestVariant</span>
+<span class='kw'>end</span>
+
+<span class='comment'># app/controllers/books_controller.rb
+</span><span class='kw'>class</span> <span class='const'>BooksController</span> <span class='op'>&lt;</span> <span class='const'>ApplicationController</span>
+  <span class='kw'>def</span> <span class='id identifier rubyid_index'>index</span>
+    <span class='ivar'>@books</span> <span class='op'>=</span> <span class='const'>Book</span>.<span class='id identifier rubyid_all'>all</span>
+  <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<p>An explicit <code>render variants:</code> call isn't required when using <code>request.variant</code>.</p>
+<p>You can add custom handling for variants within a <code>respond_to</code> block:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_respond_to'>respond_to</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_format'>format</span><span class='op'>|</span>
+  <span class='id identifier rubyid_format'>format</span>.<span class='id identifier rubyid_html'>html</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_html'>html</span><span class='op'>|</span>
+    <span class='id identifier rubyid_html'>html</span>.<span class='id identifier rubyid_desktop'>desktop</span> { <span class='id identifier rubyid_render'>render</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>dashboard</span><span class='tstring_end'>&quot;</span></span> }
+    <span class='id identifier rubyid_html'>html</span>.<span class='id identifier rubyid_mobile'>mobile</span>
+  <span class='kw'>end</span>
+  <span class='id identifier rubyid_format'>format</span>.<span class='id identifier rubyid_json'>json</span>
+  <span class='id identifier rubyid_format'>format</span>.<span class='id identifier rubyid_xml'>xml</span>
+<span class='kw'>end</span></code></pre>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_respond_to'>respond_to</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_format'>format</span><span class='op'>|</span>
+  <span class='id identifier rubyid_format'>format</span>.<span class='id identifier rubyid_html'>html</span>.<span class='id identifier rubyid_desktop'>desktop</span> { <span class='id identifier rubyid_render'>render</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>dashboard</span><span class='tstring_end'>&quot;</span></span> }
+  <span class='id identifier rubyid_format'>format</span>.<span class='id identifier rubyid_html'>html</span>
+  <span class='id identifier rubyid_format'>format</span>.<span class='id identifier rubyid_json'>json</span>
+  <span class='id identifier rubyid_format'>format</span>.<span class='id identifier rubyid_xml'>xml</span>
+<span class='kw'>end</span></code></pre>
+<p>Both the above examples are functionally equivalent. Choose the syntax that is
+appropriate for your use case.</p>
+<h3 id="Custom_MIME_types">Custom MIME types</h3>
+<p>Rails registers several common
+<a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/MIME_types">MIME types</a>
+<a href="https://github.com/rails/rails/blob/main/actionpack/lib/action_dispatch/http/mime_types.rb">by default</a>.
+All these types can be used within <code>respond_to</code>. Your application can
+additionally define custom MIME types.</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># config/initializers/mime_types.rb
+</span>
+<span class='const'><a href="Mime.html" title="Mime (module)">Mime</a></span><span class='op'>::</span><span class='const'><a href="Mime/Type.html" title="Mime::Type (class)">Type</a></span>.<span class='id identifier rubyid_register'><a href="Mime/Type.html#register-class_method" title="Mime::Type.register (method)">register</a></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>text/vnd.my-mime-type</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_my_mime_type'>my_mime_type</span></code></pre>
+<p>The above definition follows the convention for naming custom MIME types. This
+can now be used to render responses:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_respond_to'>respond_to</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_format'>format</span><span class='op'>|</span>
+  <span class='id identifier rubyid_format'>format</span>.<span class='id identifier rubyid_my_mime_type'>my_mime_type</span> { <span class='id identifier rubyid_render'>render</span> <span class='label'>plain:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>This is a custom MIME type</span><span class='tstring_end'>&quot;</span></span> }
+  <span class='id identifier rubyid_format'>format</span>.<span class='id identifier rubyid_any'>any</span>
+<span class='kw'>end</span></code></pre>
+<p>Even though we're using <code>render plain:</code>, the <code>content-type</code> HTTP header in the
+response will be set to <code>text/vnd.my-mime-type</code> since it's a format-specific
+handler.</p>
+<p>NOTE: This is exactly how
+<a href="https://github.com/hotwired/turbo-rails">Rails' integration</a> with
+<a href="https://turbo.hotwired.dev">Turbo</a> creates Turbo Stream responses. It registers
+the <code>text/vnd.turbo-stream.html</code> MIME type which allows us to create
+<code>.turbo_stream.html</code> templates and use <code>format.turbo_stream</code> in <code>respond_to</code>
+blocks.</p>
+<h2 id="Setting_Layouts_In_Controllers">Setting Layouts In Controllers</h2>
+<p>Layouts provide a common structure into which responses are rendered. If a
+layout isn't explicitly defined, Rails will automatically select it.</p>
+<h3 id="Automatic_Layout_Selection">Automatic Layout Selection</h3>
+<p>All layout files must be placed within <code>app/views/layouts</code>. Rails will first
+look for a layout file with the same base name as the controller — for example,
+<code>photos.html.erb</code> for a <code>PhotosController</code>. If such a file doesn't exist, it
+will fall back to the default <code>application.html.erb</code>.</p>
+<h3 id="Specifying_Layouts_for_Controllers">Specifying Layouts for Controllers</h3>
+<p>Explicitly define a layout for a controller with the [<code>layout</code>][] declaration.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>ProductsController</span> <span class='op'>&lt;</span> <span class='const'>ApplicationController</span>
+  <span class='id identifier rubyid_layout'>layout</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>inventory</span><span class='tstring_end'>&quot;</span></span>
+
+  <span class='comment'># ...
+</span><span class='kw'>end</span></code></pre>
+<p>With this declaration, all views rendered by the <code>ProductsController</code> will be
+inserted into <code>app/views/layouts/inventory.html.erb</code>.</p>
+<p>Use a <code>layout</code> declaration in your <code>ApplicationController</code> to change the default
+layout for your entire application:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>ApplicationController</span> <span class='op'>&lt;</span> <span class='const'><a href="ActionController.html" title="ActionController (module)">ActionController</a></span><span class='op'>::</span><span class='const'><a href="ActionController/Base.html" title="ActionController::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_layout'>layout</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>main</span><span class='tstring_end'>&quot;</span></span>
+
+  <span class='comment'># ...
+</span><span class='kw'>end</span></code></pre>
+<h3 id="Setting_Layouts_Dynamically">Setting Layouts Dynamically</h3>
+<p>Call the <code>layout</code> method with a symbol denoting a method name to select a layout
+dynamically at runtime.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>ProductsController</span> <span class='op'>&lt;</span> <span class='const'>ApplicationController</span>
+  <span class='id identifier rubyid_layout'>layout</span> <span class='symbeg'>:</span><span class='id identifier rubyid_products_layout'>products_layout</span>
+
+  <span class='kw'>def</span> <span class='id identifier rubyid_show'>show</span>
+    <span class='ivar'>@product</span> <span class='op'>=</span> <span class='const'>Product</span>.<span class='id identifier rubyid_find'>find</span>(<span class='id identifier rubyid_params'>params</span>[<span class='symbeg'>:</span><span class='id identifier rubyid_id'>id</span>])
+  <span class='kw'>end</span>
+
+  <span class='id identifier rubyid_private'>private</span>
+    <span class='kw'>def</span> <span class='id identifier rubyid_products_layout'>products_layout</span>
+      <span class='const'>Current</span>.<span class='id identifier rubyid_user'>user</span>.<span class='id identifier rubyid_admin?'>admin?</span> <span class='op'>?</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>admin</span><span class='tstring_end'>&quot;</span></span> <span class='op'>:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>products</span><span class='tstring_end'>&quot;</span></span>
+    <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<p>Now, if the current user is an administrator, they'll get the admin-specific
+layout when viewing a product.</p>
+<p>You can also invoke <code>layout</code> with a
+<a href="https://docs.ruby-lang.org/en/master/Proc.html"><code>Proc</code></a> or
+<a href="https://docs.ruby-lang.org/en/master/Kernel.html#method-i-lambda"><code>lambda</code></a>.
+The controller instance will be passed into it.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>ProductsController</span> <span class='op'>&lt;</span> <span class='const'>ApplicationController</span>
+  <span class='id identifier rubyid_layout'>layout</span> <span class='tlambda'>-&gt;</span>(<span class='id identifier rubyid_controller'>controller</span>) <span class='tlambeg'>{</span> <span class='id identifier rubyid_controller'>controller</span>.<span class='id identifier rubyid_request'>request</span>.<span class='id identifier rubyid_xhr?'>xhr?</span> <span class='op'>?</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>popup</span><span class='tstring_end'>&quot;</span></span> <span class='op'>:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>application</span><span class='tstring_end'>&quot;</span></span> }
+<span class='kw'>end</span></code></pre>
+<h3 id="Conditional_Layouts">Conditional Layouts</h3>
+<p>Layouts defined at the controller level support the <code>:only</code> and <code>:except</code>
+options. You can use these options to specify layouts for a subset of the
+controller's actions.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>ProductsController</span> <span class='op'>&lt;</span> <span class='const'>ApplicationController</span>
+  <span class='comment'># The `product` layout is used for all actions except `index` and `rss`.
+</span>  <span class='id identifier rubyid_layout'>layout</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>product</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>except:</span> [<span class='symbeg'>:</span><span class='id identifier rubyid_index'>index</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_rss'>rss</span>]
+<span class='kw'>end</span></code></pre>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>ProductsController</span> <span class='op'>&lt;</span> <span class='const'>ApplicationController</span>
+  <span class='comment'># The `product` layout is used only for the `show` and `edit` actions.
+</span>  <span class='id identifier rubyid_layout'>layout</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>product</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>only:</span> [<span class='symbeg'>:</span><span class='id identifier rubyid_show'>show</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_edit'>edit</span>]
+<span class='kw'>end</span></code></pre>
+<h3 id="Layout_Hierarchy">Layout Hierarchy</h3>
+<p>Layout declarations cascade downward in the hierarchy, and more specific layout
+declarations always override more general ones. For example:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># app/controllers/application_controller.rb
+</span><span class='kw'>class</span> <span class='const'>ApplicationController</span> <span class='op'>&lt;</span> <span class='const'><a href="ActionController.html" title="ActionController (module)">ActionController</a></span><span class='op'>::</span><span class='const'><a href="ActionController/Base.html" title="ActionController::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_layout'>layout</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>main</span><span class='tstring_end'>&quot;</span></span>
+<span class='kw'>end</span>
+
+<span class='comment'># app/controllers/articles_controller.rb
+</span><span class='kw'>class</span> <span class='const'>ArticlesController</span> <span class='op'>&lt;</span> <span class='const'>ApplicationController</span>
+<span class='kw'>end</span>
+
+<span class='comment'># app/controllers/products_controller.rb
+</span><span class='kw'>class</span> <span class='const'>ProductsController</span> <span class='op'>&lt;</span> <span class='const'>ArticlesController</span>
+  <span class='id identifier rubyid_layout'>layout</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>product</span><span class='tstring_end'>&quot;</span></span>
+<span class='kw'>end</span>
+
+<span class='comment'># app/controllers/profiles_controller.rb
+</span><span class='kw'>class</span> <span class='const'>ProfilesController</span> <span class='op'>&lt;</span> <span class='const'>ApplicationController</span>
+  <span class='id identifier rubyid_layout'>layout</span> <span class='kw'>false</span>
+
+  <span class='kw'>def</span> <span class='id identifier rubyid_show'>show</span>
+    <span class='ivar'>@profile</span> <span class='op'>=</span> <span class='const'>Profile</span>.<span class='id identifier rubyid_find'>find</span>(<span class='id identifier rubyid_params'>params</span>[<span class='symbeg'>:</span><span class='id identifier rubyid_id'>id</span>])
+    <span class='id identifier rubyid_render'>render</span> <span class='label'>layout:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>profile</span><span class='tstring_end'>&quot;</span></span>
+  <span class='kw'>end</span>
+
+  <span class='kw'>def</span> <span class='id identifier rubyid_index'>index</span>
+    <span class='ivar'>@profiles</span> <span class='op'>=</span> <span class='const'>Profile</span>.<span class='id identifier rubyid_all'>all</span>
+  <span class='kw'>end</span>
+
+  <span class='comment'># ...
+</span><span class='kw'>end</span></code></pre>
+<p>In this application:</p>
+<ul>
+<li>All <code>ArticlesController</code> actions will use the <code>main</code> layout.</li>
+<li>All <code>ProductsController</code> actions will use the <code>product</code> layout.</li>
+<li><code>ProfilesController#show</code> will use the <code>profile</code> layout.</li>
+<li><code>ProfilesController#index</code> and all other actions in that controller will not
+use a layout.</li>
+<li>All other actions across the application will default to the <code>main</code> layout.</li>
+</ul>
+<div id='footer'></div>
+</div> <!-- content  -->
+</div> <!-- y_main   -->
+</body>
+</html>
