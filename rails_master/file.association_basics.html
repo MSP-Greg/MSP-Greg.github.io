@@ -2063,6 +2063,30 @@ association</a>.</p>
 <h4 id="_strict_loading_"><code>:strict_loading</code></h4>
 <p>Enforces strict loading every time an associated record is loaded through this
 association.</p>
+<h4 id="_limits_per_record_"><code>:limits_per_record</code></h4>
+<p>A <code>limit</code> or <code>offset</code> in an association's scope is ignored when many records
+load the association at once: <code>eager_load</code> drops it from its <code>LEFT OUTER JOIN</code>
+and returns every associated record, and <code>preload</code> applies it to the one query
+that covers every record, so the records come back to the first owners and the
+rest get none.</p>
+<p>The <code>:limits_per_record</code> option applies it to each record's own associated
+records instead:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Author</span> <span class='op'>&lt;</span> <span class='const'>ApplicationRecord</span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_top_posts'>top_posts</span><span class='comma'>,</span> <span class='tlambda'>-&gt;</span> <span class='tlambeg'>{</span> <span class='id identifier rubyid_order'>order</span>(<span class='label'>score:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_desc'>desc</span>).<span class='id identifier rubyid_limit'>limit</span>(<span class='int'>3</span>) }<span class='comma'>,</span>
+    <span class='label'>class_name:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Post</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>limits_per_record:</span> <span class='kw'>true</span>
+<span class='kw'>end</span>
+
+<span class='const'>Author</span>.<span class='id identifier rubyid_preload'>preload</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_top_posts'>top_posts</span>) <span class='comment'># each author gets their own three posts</span></code></pre>
+<p>This takes running the scope once per record, which <code>preload</code> and <code>eager_load</code>
+do with a <code>LATERAL</code> subquery the scope goes into whole, so it needs a database
+that has one: PostgreSQL, or MySQL 8.0.14 and up. Where the database has none,
+or the <code>limit</code> is one of a <code>has_many :through</code> chain, which belongs to the chain
+rather than to a link of it, it goes on being ignored, and the log says so once
+for each reason, rather than leaving it to the records to tell.</p>
+<p>The option is one to leave off where the scope does not come back out of such a
+subquery as the association's own records: one that reads from a <code>FROM</code> clause
+of its own, or that <code>select</code>s without the columns the records are matched to
+their owners by, returns rows the association cannot be built from.</p>
 <h4 id="_association_foreign_key_"><code>:association_foreign_key</code></h4>
 <p>The <code>:association_foreign_key</code> can be found on a <code>has_and_belongs_to_many</code>
 relationship. By convention, Rails assumes that the column in the join table

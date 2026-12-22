@@ -63,6 +63,87 @@
 <div id='content' class='file'>
 <ul>
 <li>
+<p>Allow creating individual unlogged tables on PostgreSQL.</p>
+<p><code>create_table</code> now accepts an <code>unlogged:</code> option, so specific tables (such
+as import staging tables or caches) can be unlogged in any environment,
+not just when <code>create_unlogged_tables</code> is enabled globally:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_create_table'>create_table</span> <span class='symbeg'>:</span><span class='id identifier rubyid_import_rows'>import_rows</span><span class='comma'>,</span> <span class='label'>unlogged:</span> <span class='kw'>true</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_t'>t</span><span class='op'>|</span>
+  <span class='id identifier rubyid_t'>t</span>.<span class='id identifier rubyid_jsonb'>jsonb</span> <span class='symbeg'>:</span><span class='id identifier rubyid_payload'>payload</span>
+<span class='kw'>end</span></code></pre>
+<p>Unlogged tables are dumped to <code>schema.rb</code> with <code>unlogged: true</code>, unless
+<code>create_unlogged_tables</code> is enabled.</p>
+<p><em>Bart de Water</em></p>
+</li>
+<li>
+<p>Fix <code>find_each</code> and <code>find_in_batches</code> skipping records when eager loading
+matches several rows per record.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>User</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Base.html" title="ActiveRecord::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_has_one'>has_one</span> <span class='symbeg'>:</span><span class='id identifier rubyid_profile'>profile</span>
+<span class='kw'>end</span>
+
+<span class='const'>User</span>.<span class='id identifier rubyid_eager_load'>eager_load</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_profile'>profile</span>).<span class='id identifier rubyid_find_each'>find_each</span> { <span class='op'>|</span><span class='id identifier rubyid_user'>user</span><span class='op'>|</span> <span class='id identifier rubyid_user'>user</span>.<span class='id identifier rubyid_sync'>sync</span> }
+<span class='comment'># Before: stopped at the first batch with a user who has two profiles.
+</span><span class='comment'># After: visits every user.</span></code></pre>
+<p><em>Andy Wang</em></p>
+</li>
+<li>
+<p>Add a <code>limits_per_record</code> option to apply an association scope's
+<code>limit</code>/<code>offset</code> to each record's own associated records.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Author</span> <span class='op'>&lt;</span> <span class='const'>ApplicationRecord</span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_top_posts'>top_posts</span><span class='comma'>,</span> <span class='tlambda'>-&gt;</span> <span class='tlambeg'>{</span> <span class='id identifier rubyid_order'>order</span>(<span class='label'>score:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_desc'>desc</span>).<span class='id identifier rubyid_limit'>limit</span>(<span class='int'>3</span>) }<span class='comma'>,</span>
+    <span class='label'>class_name:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Post</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>limits_per_record:</span> <span class='kw'>true</span>
+<span class='kw'>end</span></code></pre>
+<p><code>preload</code> applied the <code>LIMIT</code> to one batched <code>IN</code> query covering every
+owner, so at most that many rows came back in total and most owners ended
+up with an incomplete or empty target, while <code>eager_load</code> dropped the
+<code>limit</code>, the <code>offset</code> and the scope's <code>order</code> from its <code>LEFT OUTER JOIN</code>
+and returned every associated record. The two disagreed about the same
+association, and <code>includes</code> picked between them on its own.</p>
+<p>With the option both run the scope once per owner with a <code>LATERAL</code>
+subquery, on adapters that support one (PostgreSQL, MySQL 8.0.14+).
+Where there is no <code>LATERAL</code> subquery to run it in, or the <code>limit</code> is one
+of a <code>has_many :through</code> chain, which belongs to the chain rather than to
+a link of it, it goes on being ignored, and the log says so once.</p>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Fix <code>save</code> and <code>save!</code> to roll back when a new record of a <code>has_one</code> or
+<code>belongs_to</code> association without <code>:autosave</code> fails after being inserted.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Supplier</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Base.html" title="ActiveRecord::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_has_one'>has_one</span> <span class='symbeg'>:</span><span class='id identifier rubyid_account'>account</span>
+<span class='kw'>end</span>
+
+<span class='kw'>class</span> <span class='const'>Account</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Base.html" title="ActiveRecord::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_after_create'>after_create</span> { <span class='id identifier rubyid_raise'>raise</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/RecordInvalid.html" title="ActiveRecord::RecordInvalid (class)">RecordInvalid</a></span> }
+<span class='kw'>end</span>
+
+<span class='const'>Supplier</span>.<span class='id identifier rubyid_create!'>create!</span>(<span class='label'>account:</span> <span class='const'>Account</span>.<span class='id identifier rubyid_new'>new</span>)
+<span class='comment'># Before: both records were saved and the exception was ignored.
+</span><span class='comment'># After: raises `ActiveRecord::RecordInvalid` and saves neither.</span></code></pre>
+<p>A record that fails before being inserted, for example because it is
+invalid, is still skipped without failing the owner.</p>
+<p>Fixes #48908.</p>
+<p><em>Bindles</em>, <em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Store the names of the values of an enum declared with an <a href="Array.html" title="Array (class)"><code>Array</code></a> on a
+string, text or database enum column, instead of their positions.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Book</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Base.html" title="ActiveRecord::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_enum'>enum</span> <span class='symbeg'>:</span><span class='id identifier rubyid_cover'>cover</span><span class='comma'>,</span> [<span class='symbeg'>:</span><span class='id identifier rubyid_hard'>hard</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_soft'>soft</span>] <span class='comment'># `cover` is a string column
+</span><span class='kw'>end</span>
+
+<span class='const'>Book</span>.<span class='id identifier rubyid_create!'>create!</span>(<span class='label'>cover:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_soft'>soft</span>)
+<span class='comment'># Before: stores &quot;1&quot;, which reads back as `nil`
+</span><span class='comment'># After:  stores &quot;soft&quot;</span></code></pre>
+<p>Integer and other columns keep storing positions. The mapping is resolved
+when the schema loads, so declaring the enum doesn't query the database.</p>
+<p>Enabled by <code>config.active_record.enum_array_uses_column_type</code>, the default
+for new applications. Otherwise these enums store positions as before,
+with a deprecation warning.</p>
+<p>Fixes #52604.</p>
+<p><em>Felipe Felix</em>, <em>Lázaro Nixon</em>, <em>Rafael Mendonça França</em></p>
+</li>
+<li>
 <p>Don't mark an encrypted serialized attribute as changed when reading a
 <code>NULL</code> column returns the serializer's default value.</p>
 <p><em>Chris Oliver</em></p>

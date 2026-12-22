@@ -188,6 +188,31 @@ railtie explicitly:</p>
 <pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_require'>require</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>active_job/railtie</span><span class='tstring_end'>&quot;</span></span>
 <span class='id identifier rubyid_require'>require</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>action_mailer/railtie</span><span class='tstring_end'>&quot;</span></span></code></pre>
 <p>Applications that require <code>rails/all</code> are not affected.</p>
+<h3 id="Enums_declared_with_an_Array_store_names_on_string_columns">Enums declared with an Array store names on string columns</h3>
+<p>With <code>config.active_record.enum_array_uses_column_type</code>, the default for new
+applications, an enum declared with an Array on a string, text or database enum
+column stores the names of its values instead of their positions:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Book</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Base.html" title="ActiveRecord::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_enum'>enum</span> <span class='symbeg'>:</span><span class='id identifier rubyid_cover'>cover</span><span class='comma'>,</span> [<span class='symbeg'>:</span><span class='id identifier rubyid_hard'>hard</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_soft'>soft</span>] <span class='comment'># `cover` is a string column
+</span><span class='kw'>end</span>
+
+<span class='const'>Book</span>.<span class='id identifier rubyid_create!'>create!</span>(<span class='label'>cover:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_soft'>soft</span>)
+<span class='comment'># Before: stores &quot;1&quot;
+</span><span class='comment'># After:  stores &quot;soft&quot;</span></code></pre>
+<p>Before, these enums stored &quot;0&quot;, &quot;1&quot;, ... and read them back as <code>nil</code>.
+Integer columns and enums declared with a Hash are not affected.</p>
+<p>The option applies to all enums at once, and a deprecation warning names each
+one it changes. A Hash pins one enum to either behavior whatever the option is,
+so the enums can be moved one at a time. For each of them, either keep the
+positions:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_enum'>enum</span> <span class='symbeg'>:</span><span class='id identifier rubyid_cover'>cover</span><span class='comma'>,</span> { <span class='label'>hard:</span> <span class='int'>0</span><span class='comma'>,</span> <span class='label'>soft:</span> <span class='int'>1</span> }</code></pre>
+<p>Or update its rows and store the names. While the enum stores positions, its
+type turns <code>cover: &quot;hard&quot;</code> back into <code>&quot;0&quot;</code>, so update the column with SQL:</p>
+<pre class="code ruby"><code class="ruby"><span class='const'>Book</span>.<span class='id identifier rubyid_where'>where</span>(<span class='label'>cover:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>0</span><span class='tstring_end'>&quot;</span></span>).<span class='id identifier rubyid_update_all'>update_all</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>cover = &#39;hard&#39;</span><span class='tstring_end'>&quot;</span></span>)
+<span class='const'>Book</span>.<span class='id identifier rubyid_where'>where</span>(<span class='label'>cover:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>1</span><span class='tstring_end'>&quot;</span></span>).<span class='id identifier rubyid_update_all'>update_all</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>cover = &#39;soft&#39;</span><span class='tstring_end'>&quot;</span></span>)</code></pre>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_enum'>enum</span> <span class='symbeg'>:</span><span class='id identifier rubyid_cover'>cover</span><span class='comma'>,</span> { <span class='label'>hard:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>hard</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>soft:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>soft</span><span class='tstring_end'>&quot;</span></span> }</code></pre>
+<p>Once no warning is left, enable the option, and the enums storing names can go
+back to <code>enum :cover, [:hard, :soft]</code>.</p>
 <h3 id="default_url_options_is_frozen_by_default"><code>default_url_options</code> is frozen by default</h3>
 <p><code>default_url_options</code> is now a frozen empty Hash in integration tests and any
 class that includes <code>Rails.application.routes.url_helpers</code>, and in controllers
