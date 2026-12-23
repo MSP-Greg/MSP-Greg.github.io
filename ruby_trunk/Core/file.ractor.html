@@ -64,6 +64,7 @@
 <div id='content' class='file'>
 <h1 id="Ractor_Ruby_s_Actor_like_concurrency_abstraction"><a href="Ractor.html" title="Ractor (class)"><code>Ractor</code></a> - Ruby's Actor-like concurrency abstraction</h1>
 <p>Ractors are designed to provide parallel execution of <a href="Ruby.html" title="Ruby (module)"><code>Ruby</code></a> code without thread-safety concerns.</p>
+<p>The Ractor API is still experimental and may change in future versions.</p>
 <h2 id="Summary">Summary</h2>
 <h3 id="Multiple_Ractors_in_a_ruby_process">Multiple Ractors in a ruby process</h3>
 <p>You can create multiple Ractors which can run ruby code in parallel with each other.</p>
@@ -113,7 +114,7 @@
 <h3 id="Copy_Move_semantics_when_sending_objects">Copy &amp; Move semantics when sending objects</h3>
 <p>To send unshareable objects to another ractor, objects are either copied or moved.</p>
 <ul>
-<li>Copy: deep-copies the object to the other ractor. All unshareable objects will be <code>Kernel#clone</code>ed.</li>
+<li>Copy: deep-copies the object to the other ractor. The unshareable objects in the graph are copied; shareable objects in it are passed by reference.</li>
 <li>Move: moves membership to another ractor.
 <ul>
 <li>The sending ractor can not access the moved object after it moves.</li>
@@ -205,17 +206,18 @@ The given block will be isolated from its outer scope. To prevent sharing unshar
 <li>send/receive via <code>Ractor::Port</code>.
 <ul>
 <li><code>Ractor::Port#send(obj)</code> (<code>Ractor::Port#&lt;&lt;(obj)</code> is an alias) sends a message to the port. Ports are connected to an infinite size incoming queue so sending will never block the caller.</li>
-<li><code>Ractor::Port#receive</code> dequeues a message from its own incoming queue. If the incoming queue is empty, <code>Ractor::Port#receive</code> will block the execution of the current Thread until a message is sent.</li>
-<li><code>Ractor#send</code> and <code>Ractor.receive</code> use ports (their default port) internally, so are conceptually similar to the above.</li>
+<li><code>Ractor::Port#receive</code> dequeues a message from its own incoming queue. If the incoming queue is empty, <code>Ractor::Port#receive</code> will block the execution of the current Thread until a message is sent. Only the ractor that created the port can receive from it.</li>
+<li><code>Ractor::Port#receive(timeout: sec)</code> gives up after <code>sec</code> seconds and returns <code>nil</code>.</li>
+<li><code>Ractor#send</code> and <code>Ractor.receive</code> use ports (their default port, <code>Ractor#default_port</code>) internally, so are conceptually similar to the above. <code>Ractor.receive</code> also accepts <code>timeout:</code>.</li>
 </ul>
 </li>
 <li>You can close a <code>Ractor::Port</code> by <code>Ractor::Port#close</code>. A port can only be closed by the ractor that created it.
 <ul>
-<li>If a port is closed, you can't <code>send</code> to it. Doing so raises an exception.</li>
+<li>If a port is closed, you can't <code>send</code> to it. Doing so raises <code>Ractor::ClosedError</code>.</li>
 <li>When a ractor is terminated, the ractor's ports are automatically closed.</li>
 </ul>
 </li>
-<li>You can wait for a ractor's termination and receive its return value with <code>Ractor#value</code>. This is similar to <code>Thread#value</code>.</li>
+<li>You can wait for a ractor's termination with <code>Ractor#join</code>, and receive its return value with <code>Ractor#value</code>. These are similar to <code>Thread#join</code> and <code>Thread#value</code>. <code>Ractor#alive?</code> tells whether the ractor is still running.</li>
 </ul>
 <p>There are 3 ways to send an object as a message:</p>
 <ol>
@@ -223,18 +225,22 @@ The given block will be isolated from its outer scope. To prevent sharing unshar
 <p>Send a reference: sending a shareable object sends only a reference to the object (fast).</p>
 </li>
 <li>
-<p>Copy an object: sending an unshareable object through copying it deeply (can be slow). Note that you can not send an object this way which does not support deep copy. Some <code>T_DATA</code> objects (objects whose class is defined in a C extension, such as <code>StringIO</code>) are not supported.</p>
+<p>Copy an object: sending an unshareable object through copying it deeply (can be slow). Note that you can not send an object this way which does not support deep copy: see &quot;Send a message by copying&quot; below.</p>
 </li>
 <li>
-<p>Move an object: sending an unshareable object across ractors with a membership change. The sending Ractor can not access the moved object after moving it, otherwise an exception will be raised. Implementation note: <code>T_DATA</code> objects are not supported.</p>
+<p>Move an object: sending an unshareable object across ractors with a membership change. The sending Ractor can not access the moved object after moving it, otherwise an exception will be raised. Implementation note: <code>T_DATA</code> objects (objects implemented in C, such as <code>Time</code> or <code>StringIO</code>) can not be moved.</p>
 </li>
 </ol>
-<p>You can choose between &quot;Copy&quot; and &quot;Move&quot; by the <code>move:</code> keyword, <code>Ractor#send(obj, move: true/false)</code>. The default is <code>false</code> (&quot;Copy&quot;). However, if the object is shareable it will automatically use <code>move</code>.</p>
+<p>You can choose between &quot;Copy&quot; and &quot;Move&quot; by the <code>move:</code> keyword, <code>Ractor#send(obj, move: true/false)</code>. The default is <code>false</code> (&quot;Copy&quot;). A shareable object is always sent by reference, whatever <code>move:</code> says.</p>
 <h3 id="Wait_for_multiple_Ractors_with_Ractor_select_">Wait for multiple Ractors with <code>Ractor.select</code></h3>
 <p>You can wait for messages on multiple ports at once.
-The return value of <code>Ractor.select()</code> is <code>[port, msg]</code> where <code>port</code> is a ready port and <code>msg</code> is the received message.</p>
+The return value of <code>Ractor.select()</code> is <code>[port, msg]</code> where <code>port</code> is a ready port and <code>msg</code> is the received message.
+Like <code>Ractor::Port#receive</code>, <code>Ractor.select</code> only accepts ports created by the current ractor.</p>
 <p>To make it convenient, <code>Ractor.select</code> can also accept ractors. In this case, it waits for their termination.
-The return value of <code>Ractor.select()</code> is <code>[r, msg]</code> where <code>r</code> is a terminated Ractor and <code>msg</code> is the value of the ractor's block.</p>
+The return value of <code>Ractor.select()</code> is <code>[r, msg]</code> where <code>r</code> is a terminated Ractor and <code>msg</code> is the value of the ractor's block.
+If that ractor terminated with an exception, <code>Ractor.select</code> raises <code>Ractor::RemoteError</code> as <code>Ractor#value</code> does.</p>
+<p>With <code>timeout: sec</code>, <code>Ractor.select</code> returns <code>nil</code> if nothing is ready within <code>sec</code> seconds.</p>
+<p>If one of the given ports is closed and has no message left, <code>Ractor.select</code> raises <code>Ractor::ClosedError</code>, even if another port has a message (that message stays queued for the next call).</p>
 <p>Wait for a single ractor (same as <code>Ractor#value</code>):</p>
 <pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_r1'>r1</span> <span class='op'>=</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_new'><a href="Ractor.html#new-class_method" title="Ractor.new (method)">new</a></span>{<span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>r1</span><span class='tstring_end'>&#39;</span></span>}
 
@@ -259,23 +265,32 @@ The return value of <code>Ractor.select()</code> is <code>[r, msg]</code> where 
 <li>
 <code>Ractor::Port#close</code> closes the port (similar to <code>Queue#close</code>).
 <ul>
-<li><code>port.send(obj)</code> will raise an exception when the port is closed.</li>
-<li>When the queue connected to the port is empty and port is closed, <code>Ractor::Port#receive</code> raises an exception. If the queue is not empty, it dequeues an object without exceptions.</li>
+<li><code>port.send(obj)</code> will raise <code>Ractor::ClosedError</code> when the port is closed.</li>
+<li>When the queue connected to the port is empty and port is closed, <code>Ractor::Port#receive</code> raises <code>Ractor::ClosedError</code>. If the queue is not empty, it dequeues an object without exceptions.</li>
+<li><code>Ractor::Port#closed?</code> tells whether the port is closed.</li>
 </ul>
 </li>
 <li>When a Ractor terminates, the ports are closed automatically.</li>
 </ul>
-<p>Example (try to get a result from closed ractor):</p>
+<p>A ractor's value can be taken only once. The first ractor which calls <code>Ractor#value</code> takes it, and becomes the only ractor allowed to take it.</p>
 <pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_r'>r</span> <span class='op'>=</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_new'><a href="Ractor.html#new-class_method" title="Ractor.new (method)">new</a></span> <span class='kw'>do</span>
   <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>finish</span><span class='tstring_end'>&#39;</span></span>
 <span class='kw'>end</span>
-<span class='id identifier rubyid_r'>r</span>.<span class='id identifier rubyid_join'>join</span> <span class='comment'># success (wait for the termination)
+<span class='id identifier rubyid_r'>r</span>.<span class='id identifier rubyid_join'>join</span>  <span class='comment'># success (wait for the termination)
 </span><span class='id identifier rubyid_r'>r</span>.<span class='id identifier rubyid_value'>value</span> <span class='comment'># success (will return &#39;finish&#39;)
 </span>
-<span class='comment'># The ractor&#39;s termination value has already been given to another ractor
+<span class='kw'>begin</span>
+  <span class='id identifier rubyid_r'>r</span>.<span class='id identifier rubyid_value'>value</span>
+<span class='kw'>rescue</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span><span class='op'>::</span><span class='const'><a href="Ractor/Error.html" title="Ractor::Error (class)">Error</a></span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_e'>e</span>
+  <span class='id identifier rubyid_e'>e</span>.<span class='id identifier rubyid_message'>message</span> <span class='comment'>#=&gt; &quot;The value was already taken&quot;
+</span><span class='kw'>end</span>
+
+<span class='comment'># Another ractor can not take it either
 </span><span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_new'><a href="Ractor.html#new-class_method" title="Ractor.new (method)">new</a></span> <span class='id identifier rubyid_r'>r</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_r'>r</span><span class='op'>|</span>
-  <span class='id identifier rubyid_r'>r</span>.<span class='id identifier rubyid_value'>value</span> <span class='comment'>#=&gt; Ractor::Error
-</span><span class='kw'>end</span>.<span class='id identifier rubyid_join'>join</span></code></pre>
+  <span class='id identifier rubyid_r'>r</span>.<span class='id identifier rubyid_value'>value</span>
+<span class='kw'>rescue</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span><span class='op'>::</span><span class='const'><a href="Ractor/Error.html" title="Ractor::Error (class)">Error</a></span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_err'>err</span>
+  <span class='id identifier rubyid_err'>err</span>.<span class='id identifier rubyid_message'>message</span> <span class='comment'>#=&gt; &quot;Only the successor ractor can take a value&quot;
+</span><span class='kw'>end</span>.<span class='id identifier rubyid_value'>value</span></code></pre>
 <p>Example (try to send to closed port):</p>
 <pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_r'>r</span> <span class='op'>=</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_new'><a href="Ractor.html#new-class_method" title="Ractor.new (method)">new</a></span> <span class='kw'>do</span>
 <span class='kw'>end</span>
@@ -296,14 +311,14 @@ The return value of <code>Ractor.select()</code> is <code>[r, msg]</code> where 
 <span class='kw'>end</span>
 
 <span class='id identifier rubyid_obj'>obj</span>.<span class='id identifier rubyid_object_id'>object_id</span> <span class='op'>==</span> <span class='id identifier rubyid_r'>r</span>.<span class='id identifier rubyid_value'>value</span> <span class='comment'>#=&gt; false</span></code></pre>
-<p>Some objects do not support copying, and raise an exception.</p>
+<p>How an object is copied depends on the implementation. Some objects, such as <code>Thread</code> objects, can not be copied, and sending them raises an exception.</p>
 <pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_obj'>obj</span> <span class='op'>=</span> <span class='const'><a href="Thread.html" title="Thread (class)">Thread</a></span>.<span class='id identifier rubyid_new'><a href="Thread.html#new-class_method" title="Thread.new (method)">new</a></span>{}
 <span class='kw'>begin</span>
   <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_new'><a href="Ractor.html#new-class_method" title="Ractor.new (method)">new</a></span> <span class='id identifier rubyid_obj'>obj</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_msg'>msg</span><span class='op'>|</span>
     <span class='id identifier rubyid_msg'>msg</span>
   <span class='kw'>end</span>
-<span class='kw'>rescue</span> <span class='const'><a href="TypeError.html" title="TypeError (class)">TypeError</a></span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_e'>e</span>
-  <span class='id identifier rubyid_e'>e</span>.<span class='id identifier rubyid_message'>message</span> <span class='comment'>#=&gt; #&lt;TypeError: allocator undefined for Thread&gt;
+<span class='kw'>rescue</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span><span class='op'>::</span><span class='const'><a href="Ractor/Error.html" title="Ractor::Error (class)">Error</a></span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_e'>e</span>
+  <span class='id identifier rubyid_e'>e</span>.<span class='id identifier rubyid_message'>message</span> <span class='comment'>#=&gt; &quot;can not copy Thread object.&quot;
 </span><span class='kw'>end</span></code></pre>
 <h3 id="Send_a_message_by_moving">Send a message by moving</h3>
 <p><code>Ractor::Port#send(obj, move: true)</code> moves <code>obj</code> to the destination Ractor.
@@ -325,12 +340,16 @@ If the source ractor uses the moved object (for example, calls a method like <co
 </span><span class='kw'>rescue</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span><span class='op'>::</span><span class='const'><a href="Ractor/MovedError.html" title="Ractor::MovedError (class)">MovedError</a></span>
   <span class='id identifier rubyid_modified'>modified</span> <span class='comment'>#=&gt; &#39;hello world&#39;
 </span><span class='kw'>end</span></code></pre>
-<p>Some objects do not support moving, and an exception will be raised.</p>
+<p>Strings, Arrays, Hashes, Structs, <code>MatchData</code>, <code>IO</code> and plain objects can be moved. Objects implemented in C (<code>T_DATA</code>) can not, even if they can be copied, and an exception will be raised.</p>
 <pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_r'>r</span> <span class='op'>=</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_new'><a href="Ractor.html#new-class_method" title="Ractor.new (method)">new</a></span> <span class='kw'>do</span>
   <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_receive'><a href="Ractor.html#receive-class_method" title="Ractor.receive (method)">receive</a></span>
 <span class='kw'>end</span>
 
-<span class='id identifier rubyid_r'>r</span>.<span class='id identifier rubyid_send'>send</span>(<span class='const'><a href="Thread.html" title="Thread (class)">Thread</a></span>.<span class='id identifier rubyid_new'><a href="Thread.html#new-class_method" title="Thread.new (method)">new</a></span>{}<span class='comma'>,</span> <span class='label'>move:</span> <span class='kw'>true</span>) <span class='comment'>#=&gt; allocator undefined for Thread (TypeError)</span></code></pre>
+<span class='kw'>begin</span>
+  <span class='id identifier rubyid_r'>r</span>.<span class='id identifier rubyid_send'>send</span>(<span class='const'><a href="Time.html" title="Time (class)">Time</a></span>.<span class='id identifier rubyid_now'><a href="Time.html#now-class_method" title="Time.now (method)">now</a></span><span class='comma'>,</span> <span class='label'>move:</span> <span class='kw'>true</span>)
+<span class='kw'>rescue</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span><span class='op'>::</span><span class='const'><a href="Ractor/Error.html" title="Ractor::Error (class)">Error</a></span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_e'>e</span>
+  <span class='id identifier rubyid_e'>e</span>.<span class='id identifier rubyid_message'>message</span> <span class='comment'>#=&gt; &quot;can not move a Time object&quot;
+</span><span class='kw'>end</span></code></pre>
 <p>Once an object has been moved, the source object's class is changed to <code>Ractor::MovedObject</code>.</p>
 <h3 id="Shareable_objects">Shareable objects</h3>
 <p>The following is an inexhaustive list of shareable objects:</p>
@@ -338,24 +357,19 @@ If the source ractor uses the moved object (for example, calls a method like <co
 <li><code>Integer</code>, <code>Float</code>, <code>Complex</code>, <code>Rational</code></li>
 <li><code>Symbol</code>, frozen <code>String</code> objects that don't refer to unshareables, <code>true</code>, <code>false</code>, <code>nil</code></li>
 <li><code>Regexp</code> objects, if they have no instance variables or their instance variables refer only to shareables</li>
+<li><code>Range</code> objects whose endpoints are shareable</li>
+<li>Frozen objects (including frozen Arrays, Hashes, Structs and <code>Data</code> instances) that refer only to shareables</li>
 <li><code>Class</code> and <code>Module</code> objects</li>
-<li><code>Ractor</code> and other special objects which deal with synchronization</li>
+<li>Procs made with <code>Ractor.shareable_proc</code> or <code>Ractor.shareable_lambda</code> (see &quot;Shareable procs&quot; below)</li>
+<li><code>Ractor</code>, <code>Ractor::Port</code> and other special objects which deal with synchronization</li>
 </ul>
 <p>To make objects shareable, <code>Ractor.make_shareable(obj)</code> is provided. It tries to make the object shareable by freezing <code>obj</code> and recursively traversing its references to freeze them all. This method accepts the <code>copy:</code> keyword (default value is false). <code>Ractor.make_shareable(obj, copy: true)</code> tries to make a deep copy of <code>obj</code> and make the copied object shareable. <code>Ractor.make_shareable(copy: false)</code> has no effect on an already shareable object. If the object cannot be made shareable, a <code>Ractor::Error</code> exception will be raised.</p>
 <h2 id="Language_changes_to_limit_sharing_between_Ractors">Language changes to limit sharing between Ractors</h2>
 <p>To isolate unshareable objects across ractors, we introduced additional language semantics for multi-ractor Ruby programs.</p>
-<p>Note that when not using ractors, these additional semantics are not needed (100% compatible with Ruby 2).</p>
+<p>These semantics apply to every program, but a program which only runs on the main ractor does not observe them: it behaves as before.</p>
 <h3 id="Class_and_module_ownership">Class and module ownership</h3>
-<p>Every class/module records the Ractor that created it as its <em>owner</em>. Only the owner Ractor can modify the class/module:</p>
-<ul>
-<li>defining, removing or undefining methods, <code>alias</code>, and changing method visibility</li>
-<li><code>include</code>/<code>prepend</code> into the class/module, and refining it with <code>Module#refine</code></li>
-<li>defining or removing constants, and registering <code>autoload</code></li>
-<li>setting instance variables of the class/module object</li>
-<li>setting and removing class variables stored in the class/module</li>
-<li><code>Module#freeze</code> and <code>Module#set_temporary_name</code></li>
-</ul>
-<p>Reading (calling methods, instantiating, reading constants and instance variables, subclassing, and so on) is allowed from any Ractor as before.</p>
+<p>Classes and modules are shareable objects: every ractor sees the same class/module, with the same methods and constants.</p>
+<p>Since Ruby 4.1, every class/module also records the Ractor that created it as its <em>owner</em>. Only the owner Ractor can modify the class/module: other Ractors can not add methods, constants or instance variables to it, for example. Reading (calling methods, instantiating, reading constants and instance variables, subclassing, and so on) is allowed from any Ractor as before.</p>
 <p>Ownership bounds <em>who may write</em> a class/module, not <em>what readers may see</em>. Reads are not synchronized and a class modification is not atomic, so a non-owner Ractor can still observe a class/module while its owner is modifying it: after the first <code>def</code> of a <code>class ... end</code> body but before the second, or while <code>include</code>/<code>prepend</code> is rewiring the ancestor chain. What ownership guarantees is a single writer per class/module, not a consistent view for readers.</p>
 <p>That single writer is not always the class's own owner. <code>M.include(N)</code> and <code>M.prepend(N)</code> rewire the ancestor chain of every class that already includes <code>M</code>, whoever owns those classes: modifying <code>M</code> is <code>M</code>'s owner's right, and a class which includes a module created by another Ractor accepts that. So a class is written by its own owner and by the owners of the modules it includes.</p>
 <p>All classes/modules defined at boot or by code run by the main Ractor (including <code>require</code>d libraries) are owned by the main Ractor, so non-main ractors can not monkey-patch them:</p>
@@ -383,12 +397,12 @@ If the source ractor uses the moved object (for example, calls a method like <co
 <li>A singleton class (and a metaclass) is owned by the owner of the object it is attached to, not by the Ractor which happened to trigger its lazy creation. So <code>def C.foo</code> is allowed exactly for the owner of <code>C</code>. A shareable object belongs to no single Ractor, so the singleton class of one is owned by the main Ractor.</li>
 <li>Classes/modules whose owner Ractor has terminated become permanently read-only for every Ractor.</li>
 <li>Since defining a constant in a class/module created by another Ractor is prohibited, a non-main Ractor can not define a top-level class name (it would write a constant into <code>Object</code>). Define classes under your own namespace instead: <code>m = Module.new; m.const_set(:Foo, Class.new)</code>.</li>
-<li>Copying a class/module created by another Ractor with <code>Class#dup</code>/<code>Object#clone</code> creates a copy owned by the copying Ractor; it raises <code>Ractor::IsolationError</code> if the source's constants or instance variables refer to unshareable objects.</li>
-<li><code>Ractor#send(obj, move: true)</code> hands a materialized singleton class over with its object, so the receiver can go on defining singleton methods on it. The move is refused if that singleton class holds unshareable constants or variables, which would stay reachable by the sender.</li>
-<li><code>require</code> runs on the main Ractor whichever Ractor calls it, so a library defines its classes as the main Ractor's. <code>load</code> does not: loading a file which defines a top-level name from a non-main Ractor raises <code>Ractor::IsolationError</code>, like writing that constant directly.</li>
+<li>Copying a class/module created by another Ractor with <code>Class#dup</code>/<code>Object#clone</code> is prohibited and raises <code>Ractor::IsolationError</code>.</li>
+<li><code>Ractor#send(obj, move: true)</code> does not hand the singleton class of <code>obj</code> over: like a copy, the moved object arrives without its singleton methods and without the modules it was extended with. The receiver can define singleton methods on it anew.</li>
+<li><code>require</code> and <code>load</code> run on the main Ractor whichever Ractor calls them, so the classes a file defines are owned by the main Ractor.</li>
 </ul>
 <h3 id="Global_variables">Global variables</h3>
-<p>Only the main Ractor can access global variables.</p>
+<p>Only the main Ractor can access global variables, even if their values are shareable.</p>
 <pre class="code ruby"><code class="ruby"><span class='gvar'>$gv</span> <span class='op'>=</span> <span class='int'>1</span>
 <span class='id identifier rubyid_r'>r</span> <span class='op'>=</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_new'><a href="Ractor.html#new-class_method" title="Ractor.new (method)">new</a></span> <span class='kw'>do</span>
   <span class='gvar'>$gv</span>
@@ -397,20 +411,28 @@ If the source ractor uses the moved object (for example, calls a method like <co
 <span class='kw'>begin</span>
   <span class='id identifier rubyid_r'>r</span>.<span class='id identifier rubyid_join'>join</span>
 <span class='kw'>rescue</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span><span class='op'>::</span><span class='const'><a href="Ractor/RemoteError.html" title="Ractor::RemoteError (class)">RemoteError</a></span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_e'>e</span>
-  <span class='id identifier rubyid_e'>e</span>.<span class='id identifier rubyid_cause'>cause</span>.<span class='id identifier rubyid_message'>message</span> <span class='comment'>#=&gt; &#39;can not access global variables from non-main Ractors&#39;
+  <span class='id identifier rubyid_e'>e</span>.<span class='id identifier rubyid_cause'>cause</span>.<span class='id identifier rubyid_class'>class</span>   <span class='comment'>#=&gt; Ractor::IsolationError
+</span>  <span class='id identifier rubyid_e'>e</span>.<span class='id identifier rubyid_cause'>cause</span>.<span class='id identifier rubyid_message'>message</span> <span class='comment'>#=&gt; &#39;can not access global variable $gv from non-main Ractor&#39;
 </span><span class='kw'>end</span></code></pre>
-<p>Note that some special global variables, such as <code>$stdin</code>, <code>$stdout</code> and <code>$stderr</code> are local to each ractor. See <a href="https://bugs.ruby-lang.org/issues/17268">[Bug #17268]</a> for more details.</p>
+<p>Some special global variables can be used from any ractor:</p>
+<ul>
+<li><code>$stdin</code>, <code>$stdout</code> (<code>$&gt;</code>), <code>$stderr</code>, <code>$VERBOSE</code> and <code>$DEBUG</code> are local to each ractor. See <a href="https://bugs.ruby-lang.org/issues/17268">[Bug #17268]</a> for more details.</li>
+<li>Variables which are already local to a frame or a thread, such as <code>$~</code>, <code>$_</code>, <code>$!</code> and <code>$?</code>, work as usual.</li>
+<li><code>$/</code> and <code>$$</code> can be read.</li>
+</ul>
+<p>Other special global variables, such as <code>$0</code>, <code>$LOAD_PATH</code>, <code>$LOADED_FEATURES</code> and <code>$,</code>, are only for the main ractor.</p>
 <h3 id="Instance_variables_of_shareable_objects">Instance variables of shareable objects</h3>
 <p>Instance variables of classes/modules can be accessed from non-owner ractors only if their values are shareable objects.</p>
 <pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>C</span>
   <span class='ivar'>@iv</span> <span class='op'>=</span> <span class='int'>1</span>
 <span class='kw'>end</span>
 
-<span class='id identifier rubyid_p'>p</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_new'><a href="Ractor.html#new-class_method" title="Ractor.new (method)">new</a></span> <span class='kw'>do</span>
+<span class='id identifier rubyid_r'>r</span> <span class='op'>=</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_new'><a href="Ractor.html#new-class_method" title="Ractor.new (method)">new</a></span> <span class='kw'>do</span>
   <span class='kw'>class</span> <span class='const'>C</span>
-     <span class='ivar'>@iv</span>
+    <span class='ivar'>@iv</span>
   <span class='kw'>end</span>
-<span class='kw'>end</span>.<span class='id identifier rubyid_value'>value</span> <span class='comment'>#=&gt; 1</span></code></pre>
+<span class='kw'>end</span>
+<span class='id identifier rubyid_r'>r</span>.<span class='id identifier rubyid_value'>value</span> <span class='comment'>#=&gt; 1</span></code></pre>
 <p>Otherwise, only the owner Ractor can access instance variables of classes/modules. Setting them is prohibited for non-owner ractors regardless of the value.</p>
 <pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>C</span>
   <span class='ivar'>@iv</span> <span class='op'>=</span> [] <span class='comment'># unshareable object
@@ -429,21 +451,17 @@ If the source ractor uses the moved object (for example, calls a method like <co
       <span class='ivar'>@iv</span> <span class='op'>=</span> <span class='int'>42</span>
     <span class='kw'>rescue</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span><span class='op'>::</span><span class='const'><a href="Ractor/IsolationError.html" title="Ractor::IsolationError (class)">IsolationError</a></span>
       <span class='id identifier rubyid_p'>p</span> <span class='gvar'>$!</span>.<span class='id identifier rubyid_message'>message</span>
-      <span class='comment'>#=&gt; &quot;can not set instance variables of classes/modules created by another Ractor&quot;
+      <span class='comment'>#=&gt; &quot;can not set instance variables of classes/modules created by another Ractor (@iv from C)&quot;
 </span>    <span class='kw'>end</span>
   <span class='kw'>end</span>
 <span class='kw'>end</span>.<span class='id identifier rubyid_join'>join</span></code></pre>
+<p>Other shareable objects can not have their instance variables set at all, even by the main Ractor. Most of them are frozen, so setting raises <code>FrozenError</code>; special shareable objects which are not frozen, such as <code>Ractor</code> objects, raise <code>Ractor::IsolationError</code>.</p>
 <pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_shared'>shared</span> <span class='op'>=</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_new'><a href="Ractor.html#new-class_method" title="Ractor.new (method)">new</a></span>{}
-<span class='id identifier rubyid_shared'>shared</span>.<span class='id identifier rubyid_instance_variable_set'>instance_variable_set</span>(<span class='symbeg'>:</span><span class='ivar'>@iv</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>str</span><span class='tstring_end'>&#39;</span></span>)
-
-<span class='id identifier rubyid_r'>r</span> <span class='op'>=</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_new'><a href="Ractor.html#new-class_method" title="Ractor.new (method)">new</a></span> <span class='id identifier rubyid_shared'>shared</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_shared'>shared</span><span class='op'>|</span>
-  <span class='id identifier rubyid_p'>p</span> <span class='id identifier rubyid_shared'>shared</span>.<span class='id identifier rubyid_instance_variable_get'>instance_variable_get</span>(<span class='symbeg'>:</span><span class='ivar'>@iv</span>)
-<span class='kw'>end</span>
 
 <span class='kw'>begin</span>
-  <span class='id identifier rubyid_r'>r</span>.<span class='id identifier rubyid_join'>join</span>
-<span class='kw'>rescue</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span><span class='op'>::</span><span class='const'><a href="Ractor/RemoteError.html" title="Ractor::RemoteError (class)">RemoteError</a></span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_e'>e</span>
-  <span class='id identifier rubyid_e'>e</span>.<span class='id identifier rubyid_cause'>cause</span>.<span class='id identifier rubyid_message'>message</span> <span class='comment'>#=&gt; can not access instance variables of shareable objects from non-main Ractors (Ractor::IsolationError)
+  <span class='id identifier rubyid_shared'>shared</span>.<span class='id identifier rubyid_instance_variable_set'>instance_variable_set</span>(<span class='symbeg'>:</span><span class='ivar'>@iv</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>str</span><span class='tstring_end'>&#39;</span></span>)
+<span class='kw'>rescue</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span><span class='op'>::</span><span class='const'><a href="Ractor/IsolationError.html" title="Ractor::IsolationError (class)">IsolationError</a></span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_e'>e</span>
+  <span class='id identifier rubyid_e'>e</span>.<span class='id identifier rubyid_message'>message</span> <span class='comment'>#=&gt; &quot;can&#39;t modify instance variables of a shareable Ractor&quot;
 </span><span class='kw'>end</span></code></pre>
 <h3 id="Class_variables">Class variables</h3>
 <p>A class variable is shared across the whole inheritance chain, and the class it is actually stored in can change over time (a subclass's definition can be taken over by an ancestor). The Ractor that decides access is therefore the owner of the class the variable is <em>stored in</em>, not of the receiver it was looked up through. Only that Ractor can write the variable, and only that Ractor can read a value which is not shareable.</p>
@@ -551,6 +569,7 @@ If the source ractor uses the moved object (for example, calls a method like <co
 <span class='id identifier rubyid_r'>r</span> <span class='op'>&lt;&lt;</span> <span class='int'>2</span>
 <span class='id identifier rubyid_r'>r</span> <span class='op'>&lt;&lt;</span> <span class='int'>3</span>
 <span class='id identifier rubyid_r'>r</span>.<span class='id identifier rubyid_value'>value</span> <span class='comment'>#=&gt; [[1,1],[2,2],[3,3]] (the order can change with each run)</span></code></pre>
+<p><code>Ractor.store_if_absent(key) { init }</code> sets the value only if the key is not set yet, and returns the stored value. The block runs at most once per ractor even if several threads call it at the same time.</p>
 <h2 id="Examples">Examples</h2>
 <h3 id="Traditional_Ring_example_in_Actor_model">Traditional Ring example in Actor-model</h3>
 <pre class="code ruby"><code class="ruby"><span class='const'>RN</span> <span class='op'>=</span> <span class='int'>1_000</span>
@@ -649,105 +668,43 @@ If the source ractor uses the moved object (for example, calls a method like <co
 <span class='id identifier rubyid_r1'>r1</span> <span class='op'>&lt;&lt;</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>r0</span><span class='tstring_end'>&#39;</span></span>
 <span class='id identifier rubyid_p'>p</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_receive'><a href="Ractor.html#receive-class_method" title="Ractor.receive (method)">receive</a></span> <span class='comment'>#=&gt; &quot;r0r1r2r3&quot;</span></code></pre>
 <h3 id="Supervise">Supervise</h3>
-<pre class="code ruby"><code class="ruby"><span class='comment'># ring example again
+<p>A supervisor watches ractors with <code>Ractor#monitor</code> and restarts the ones which terminated by an exception.</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># ring example with a supervisor and restart
 </span>
-<span class='id identifier rubyid_r'>r</span> <span class='op'>=</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_current'><a href="Ractor.html#current-class_method" title="Ractor.current (method)">current</a></span>
-(<span class='int'>1</span><span class='op'>..</span><span class='int'>10</span>).<span class='id identifier rubyid_map'>map</span>{<span class='op'>|</span><span class='id identifier rubyid_i'>i</span><span class='op'>|</span>
-  <span class='id identifier rubyid_r'>r</span> <span class='op'>=</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_new'><a href="Ractor.html#new-class_method" title="Ractor.new (method)">new</a></span> <span class='id identifier rubyid_r'>r</span><span class='comma'>,</span> <span class='id identifier rubyid_i'>i</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_r'>r</span><span class='comma'>,</span> <span class='id identifier rubyid_i'>i</span><span class='op'>|</span>
-    <span class='id identifier rubyid_r'>r</span>.<span class='id identifier rubyid_send'>send</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_receive'><a href="Ractor.html#receive-class_method" title="Ractor.receive (method)">receive</a></span> <span class='op'>+</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>r</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_i'>i</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
-  <span class='kw'>end</span>
-}
-
-<span class='id identifier rubyid_r'>r</span>.<span class='id identifier rubyid_send'>send</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>r0</span><span class='tstring_end'>&quot;</span></span>
-<span class='id identifier rubyid_p'>p</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_receive'><a href="Ractor.html#receive-class_method" title="Ractor.receive (method)">receive</a></span> <span class='comment'>#=&gt; &quot;r0r10r9r8r7r6r5r4r3r2r1&quot;</span></code></pre>
-<pre class="code ruby"><code class="ruby"><span class='comment'># ring example with an error
-</span>
-<span class='id identifier rubyid_r'>r</span> <span class='op'>=</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_current'><a href="Ractor.html#current-class_method" title="Ractor.current (method)">current</a></span>
-<span class='id identifier rubyid_rs'>rs</span> <span class='op'>=</span> (<span class='int'>1</span><span class='op'>..</span><span class='int'>10</span>).<span class='id identifier rubyid_map'>map</span>{<span class='op'>|</span><span class='id identifier rubyid_i'>i</span><span class='op'>|</span>
-  <span class='id identifier rubyid_r'>r</span> <span class='op'>=</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_new'><a href="Ractor.html#new-class_method" title="Ractor.new (method)">new</a></span> <span class='id identifier rubyid_r'>r</span><span class='comma'>,</span> <span class='id identifier rubyid_i'>i</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_r'>r</span><span class='comma'>,</span> <span class='id identifier rubyid_i'>i</span><span class='op'>|</span>
+<span class='kw'>def</span> <span class='id identifier rubyid_make_ractor'>make_ractor</span>(<span class='id identifier rubyid_nxt'>nxt</span><span class='comma'>,</span> <span class='id identifier rubyid_i'>i</span><span class='comma'>,</span> <span class='id identifier rubyid_monitor_port'>monitor_port</span>)
+  <span class='id identifier rubyid_r'>r</span> <span class='op'>=</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_new'><a href="Ractor.html#new-class_method" title="Ractor.new (method)">new</a></span> <span class='id identifier rubyid_nxt'>nxt</span><span class='comma'>,</span> <span class='id identifier rubyid_i'>i</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_nxt'>nxt</span><span class='comma'>,</span> <span class='id identifier rubyid_i'>i</span><span class='op'>|</span>
     <span class='id identifier rubyid_loop'>loop</span> <span class='kw'>do</span>
       <span class='id identifier rubyid_msg'>msg</span> <span class='op'>=</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_receive'><a href="Ractor.html#receive-class_method" title="Ractor.receive (method)">receive</a></span>
-      <span class='id identifier rubyid_raise'>raise</span> <span class='kw'>if</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>e</span><span class='regexp_end'>/</span></span> <span class='op'>=~</span> <span class='id identifier rubyid_msg'>msg</span>
-      <span class='id identifier rubyid_r'>r</span>.<span class='id identifier rubyid_send'>send</span> <span class='id identifier rubyid_msg'>msg</span> <span class='op'>+</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>r</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_i'>i</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
+      <span class='id identifier rubyid_raise'>raise</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>r</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_i'>i</span><span class='embexpr_end'>}</span><span class='tstring_content'> got </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_msg'>msg</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span> <span class='kw'>if</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>e</span><span class='regexp_end'>/</span></span> <span class='op'>=~</span> <span class='id identifier rubyid_msg'>msg</span>
+      <span class='id identifier rubyid_nxt'>nxt</span> <span class='op'>&lt;&lt;</span> <span class='id identifier rubyid_msg'>msg</span> <span class='op'>+</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>r</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_i'>i</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
     <span class='kw'>end</span>
   <span class='kw'>end</span>
-}
+  <span class='id identifier rubyid_r'>r</span>.<span class='id identifier rubyid_monitor'>monitor</span>(<span class='id identifier rubyid_monitor_port'>monitor_port</span>)
+  <span class='id identifier rubyid_r'>r</span>
+<span class='kw'>end</span>
 
-<span class='id identifier rubyid_r'>r</span>.<span class='id identifier rubyid_send'>send</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>r0</span><span class='tstring_end'>&quot;</span></span>
-<span class='id identifier rubyid_p'>p</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_receive'><a href="Ractor.html#receive-class_method" title="Ractor.receive (method)">receive</a></span> <span class='comment'>#=&gt; &quot;r0r10r9r8r7r6r5r4r3r2r1&quot;
-</span><span class='id identifier rubyid_r'>r</span>.<span class='id identifier rubyid_send'>send</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>r0</span><span class='tstring_end'>&quot;</span></span>
-<span class='id identifier rubyid_p'>p</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_select'><a href="Ractor.html#select-class_method" title="Ractor.select (method)">select</a></span>(<span class='op'>*</span><span class='id identifier rubyid_rs'>rs</span><span class='comma'>,</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_current'><a href="Ractor.html#current-class_method" title="Ractor.current (method)">current</a></span>) <span class='comment'>#=&gt; [:receive, &quot;r0r10r9r8r7r6r5r4r3r2r1&quot;]
-</span><span class='id identifier rubyid_r'>r</span>.<span class='id identifier rubyid_send'>send</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>e0</span><span class='tstring_end'>&quot;</span></span>
-<span class='id identifier rubyid_p'>p</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_select'><a href="Ractor.html#select-class_method" title="Ractor.select (method)">select</a></span>(<span class='op'>*</span><span class='id identifier rubyid_rs'>rs</span><span class='comma'>,</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_current'><a href="Ractor.html#current-class_method" title="Ractor.current (method)">current</a></span>)
-<span class='comment'>#=&gt;
-</span><span class='comment'># &lt;Thread:0x000056262de28bd8 run&gt; terminated with exception (report_on_exception is true):
-</span><span class='comment'># Traceback (most recent call last):
-</span><span class='comment'>#         2: from /home/ko1/src/ruby/trunk/test.rb:7:in `block (2 levels) in &lt;main&gt;&#39;
-</span><span class='comment'>#         1: from /home/ko1/src/ruby/trunk/test.rb:7:in `loop&#39;
-</span><span class='comment'># /home/ko1/src/ruby/trunk/test.rb:9:in `block (3 levels) in &lt;main&gt;&#39;: unhandled exception
-</span><span class='comment'># Traceback (most recent call last):
-</span><span class='comment'>#         2: from /home/ko1/src/ruby/trunk/test.rb:7:in `block (2 levels) in &lt;main&gt;&#39;
-</span><span class='comment'>#         1: from /home/ko1/src/ruby/trunk/test.rb:7:in `loop&#39;
-</span><span class='comment'># /home/ko1/src/ruby/trunk/test.rb:9:in `block (3 levels) in &lt;main&gt;&#39;: unhandled exception
-</span><span class='comment'>#         1: from /home/ko1/src/ruby/trunk/test.rb:21:in `&lt;main&gt;&#39;
-</span><span class='comment'># &lt;internal:ractor&gt;:69:in `select&#39;: thrown by remote Ractor. (Ractor::RemoteError)</span></code></pre>
-<pre class="code ruby"><code class="ruby"><span class='comment'># resend non-error message
+<span class='id identifier rubyid_result_port'>result_port</span> <span class='op'>=</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span><span class='op'>::</span><span class='const'><a href="Ractor/Port.html" title="Ractor::Port (class)">Port</a></span>.<span class='id identifier rubyid_new'><a href="Ractor/Port.html#new-class_method" title="Ractor::Port.new (method)">new</a></span>
+<span class='id identifier rubyid_monitor_port'>monitor_port</span> <span class='op'>=</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span><span class='op'>::</span><span class='const'><a href="Ractor/Port.html" title="Ractor::Port (class)">Port</a></span>.<span class='id identifier rubyid_new'><a href="Ractor/Port.html#new-class_method" title="Ractor::Port.new (method)">new</a></span>
+
+<span class='comment'># rs[k] runs as &quot;r#{k+1}&quot; and forwards to rs[k-1] (rs[0] forwards to result_port)
+</span><span class='id identifier rubyid_rs'>rs</span> <span class='op'>=</span> []
+(<span class='int'>1</span><span class='op'>..</span><span class='int'>10</span>).<span class='id identifier rubyid_each'>each</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_i'>i</span><span class='op'>|</span>
+  <span class='id identifier rubyid_rs'>rs</span> <span class='op'>&lt;&lt;</span> <span class='id identifier rubyid_make_ractor'>make_ractor</span>(<span class='id identifier rubyid_rs'>rs</span>.<span class='id identifier rubyid_last'>last</span> <span class='op'>||</span> <span class='id identifier rubyid_result_port'>result_port</span><span class='comma'>,</span> <span class='id identifier rubyid_i'>i</span><span class='comma'>,</span> <span class='id identifier rubyid_monitor_port'>monitor_port</span>)
+<span class='kw'>end</span>
+
+<span class='id identifier rubyid_rs'>rs</span>.<span class='id identifier rubyid_last'>last</span> <span class='op'>&lt;&lt;</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>r0</span><span class='tstring_end'>&#39;</span></span>
+<span class='id identifier rubyid_p'>p</span> <span class='id identifier rubyid_result_port'>result_port</span>.<span class='id identifier rubyid_receive'>receive</span> <span class='comment'>#=&gt; &quot;r0r10r9r8r7r6r5r4r3r2r1&quot;
 </span>
-<span class='id identifier rubyid_r'>r</span> <span class='op'>=</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_current'><a href="Ractor.html#current-class_method" title="Ractor.current (method)">current</a></span>
-<span class='id identifier rubyid_rs'>rs</span> <span class='op'>=</span> (<span class='int'>1</span><span class='op'>..</span><span class='int'>10</span>).<span class='id identifier rubyid_map'>map</span>{<span class='op'>|</span><span class='id identifier rubyid_i'>i</span><span class='op'>|</span>
-  <span class='id identifier rubyid_r'>r</span> <span class='op'>=</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_new'><a href="Ractor.html#new-class_method" title="Ractor.new (method)">new</a></span> <span class='id identifier rubyid_r'>r</span><span class='comma'>,</span> <span class='id identifier rubyid_i'>i</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_r'>r</span><span class='comma'>,</span> <span class='id identifier rubyid_i'>i</span><span class='op'>|</span>
-    <span class='id identifier rubyid_loop'>loop</span> <span class='kw'>do</span>
-      <span class='id identifier rubyid_msg'>msg</span> <span class='op'>=</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_receive'><a href="Ractor.html#receive-class_method" title="Ractor.receive (method)">receive</a></span>
-      <span class='id identifier rubyid_raise'>raise</span> <span class='kw'>if</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>e</span><span class='regexp_end'>/</span></span> <span class='op'>=~</span> <span class='id identifier rubyid_msg'>msg</span>
-      <span class='id identifier rubyid_r'>r</span>.<span class='id identifier rubyid_send'>send</span> <span class='id identifier rubyid_msg'>msg</span> <span class='op'>+</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>r</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_i'>i</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
-    <span class='kw'>end</span>
-  <span class='kw'>end</span>
-}
-
-<span class='id identifier rubyid_r'>r</span>.<span class='id identifier rubyid_send'>send</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>r0</span><span class='tstring_end'>&quot;</span></span>
-<span class='id identifier rubyid_p'>p</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_receive'><a href="Ractor.html#receive-class_method" title="Ractor.receive (method)">receive</a></span> <span class='comment'>#=&gt; &quot;r0r10r9r8r7r6r5r4r3r2r1&quot;
-</span><span class='id identifier rubyid_r'>r</span>.<span class='id identifier rubyid_send'>send</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>r0</span><span class='tstring_end'>&quot;</span></span>
-<span class='id identifier rubyid_p'>p</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_select'><a href="Ractor.html#select-class_method" title="Ractor.select (method)">select</a></span>(<span class='op'>*</span><span class='id identifier rubyid_rs'>rs</span><span class='comma'>,</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_current'><a href="Ractor.html#current-class_method" title="Ractor.current (method)">current</a></span>)
-[<span class='symbeg'>:</span><span class='id identifier rubyid_receive'>receive</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>r0r10r9r8r7r6r5r4r3r2r1</span><span class='tstring_end'>&quot;</span></span>]
-<span class='id identifier rubyid_msg'>msg</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>e0</span><span class='tstring_end'>&#39;</span></span>
-<span class='kw'>begin</span>
-  <span class='id identifier rubyid_r'>r</span>.<span class='id identifier rubyid_send'>send</span> <span class='id identifier rubyid_msg'>msg</span>
-  <span class='id identifier rubyid_p'>p</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_select'><a href="Ractor.html#select-class_method" title="Ractor.select (method)">select</a></span>(<span class='op'>*</span><span class='id identifier rubyid_rs'>rs</span><span class='comma'>,</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_current'><a href="Ractor.html#current-class_method" title="Ractor.current (method)">current</a></span>)
-<span class='kw'>rescue</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span><span class='op'>::</span><span class='const'><a href="Ractor/RemoteError.html" title="Ractor::RemoteError (class)">RemoteError</a></span>
-  <span class='id identifier rubyid_msg'>msg</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>r0</span><span class='tstring_end'>&#39;</span></span>
-  <span class='kw'>retry</span>
-<span class='kw'>end</span>
-
-<span class='comment'>#=&gt; &lt;internal:ractor&gt;:100:in `send&#39;: The incoming-port is already closed (Ractor::ClosedError)
-</span><span class='comment'># because r == r[-1] is terminated.</span></code></pre>
-<pre class="code ruby"><code class="ruby"><span class='comment'># ring example with supervisor and re-start
+<span class='id identifier rubyid_rs'>rs</span>.<span class='id identifier rubyid_last'>last</span> <span class='op'>&lt;&lt;</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>e0</span><span class='tstring_end'>&#39;</span></span> <span class='comment'># error causing message: r10 terminates by an exception
+</span><span class='id identifier rubyid_r'>r</span><span class='comma'>,</span> <span class='id identifier rubyid_status'>status</span> <span class='op'>=</span> <span class='id identifier rubyid_monitor_port'>monitor_port</span>.<span class='id identifier rubyid_receive'>receive</span>
+<span class='id identifier rubyid_p'>p</span> <span class='id identifier rubyid_status'>status</span> <span class='comment'>#=&gt; :aborted
 </span>
-<span class='kw'>def</span> <span class='id identifier rubyid_make_ractor'>make_ractor</span> <span class='id identifier rubyid_r'>r</span><span class='comma'>,</span> <span class='id identifier rubyid_i'>i</span>
-  <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_new'><a href="Ractor.html#new-class_method" title="Ractor.new (method)">new</a></span> <span class='id identifier rubyid_r'>r</span><span class='comma'>,</span> <span class='id identifier rubyid_i'>i</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_r'>r</span><span class='comma'>,</span> <span class='id identifier rubyid_i'>i</span><span class='op'>|</span>
-    <span class='id identifier rubyid_loop'>loop</span> <span class='kw'>do</span>
-      <span class='id identifier rubyid_msg'>msg</span> <span class='op'>=</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_receive'><a href="Ractor.html#receive-class_method" title="Ractor.receive (method)">receive</a></span>
-      <span class='id identifier rubyid_raise'>raise</span> <span class='kw'>if</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>e</span><span class='regexp_end'>/</span></span> <span class='op'>=~</span> <span class='id identifier rubyid_msg'>msg</span>
-      <span class='id identifier rubyid_r'>r</span>.<span class='id identifier rubyid_send'>send</span> <span class='id identifier rubyid_msg'>msg</span> <span class='op'>+</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>r</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_i'>i</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
-    <span class='kw'>end</span>
-  <span class='kw'>end</span>
-<span class='kw'>end</span>
+<span class='comment'># restart the terminated ractor
+</span><span class='id identifier rubyid_k'>k</span> <span class='op'>=</span> <span class='id identifier rubyid_rs'>rs</span>.<span class='id identifier rubyid_index'>index</span>(<span class='id identifier rubyid_r'>r</span>)
+<span class='id identifier rubyid_rs'>rs</span>[<span class='id identifier rubyid_k'>k</span>] <span class='op'>=</span> <span class='id identifier rubyid_make_ractor'>make_ractor</span>(<span class='id identifier rubyid_k'>k</span> <span class='op'>==</span> <span class='int'>0</span> <span class='op'>?</span> <span class='id identifier rubyid_result_port'>result_port</span> <span class='op'>:</span> <span class='id identifier rubyid_rs'>rs</span>[<span class='id identifier rubyid_k'>k</span> <span class='op'>-</span> <span class='int'>1</span>]<span class='comma'>,</span> <span class='id identifier rubyid_k'>k</span> <span class='op'>+</span> <span class='int'>1</span><span class='comma'>,</span> <span class='id identifier rubyid_monitor_port'>monitor_port</span>)
 
-<span class='id identifier rubyid_r'>r</span> <span class='op'>=</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_current'><a href="Ractor.html#current-class_method" title="Ractor.current (method)">current</a></span>
-<span class='id identifier rubyid_rs'>rs</span> <span class='op'>=</span> (<span class='int'>1</span><span class='op'>..</span><span class='int'>10</span>).<span class='id identifier rubyid_map'>map</span>{<span class='op'>|</span><span class='id identifier rubyid_i'>i</span><span class='op'>|</span>
-  <span class='id identifier rubyid_r'>r</span> <span class='op'>=</span> <span class='id identifier rubyid_make_ractor'>make_ractor</span>(<span class='id identifier rubyid_r'>r</span><span class='comma'>,</span> <span class='id identifier rubyid_i'>i</span>)
-}
-
-<span class='id identifier rubyid_msg'>msg</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>e0</span><span class='tstring_end'>&#39;</span></span> <span class='comment'># error causing message
-</span><span class='kw'>begin</span>
-  <span class='id identifier rubyid_r'>r</span>.<span class='id identifier rubyid_send'>send</span> <span class='id identifier rubyid_msg'>msg</span>
-  <span class='id identifier rubyid_p'>p</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_select'><a href="Ractor.html#select-class_method" title="Ractor.select (method)">select</a></span>(<span class='op'>*</span><span class='id identifier rubyid_rs'>rs</span><span class='comma'>,</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span>.<span class='id identifier rubyid_current'><a href="Ractor.html#current-class_method" title="Ractor.current (method)">current</a></span>)
-<span class='kw'>rescue</span> <span class='const'><a href="Ractor.html" title="Ractor (class)">Ractor</a></span><span class='op'>::</span><span class='const'><a href="Ractor/RemoteError.html" title="Ractor::RemoteError (class)">RemoteError</a></span>
-  <span class='id identifier rubyid_r'>r</span> <span class='op'>=</span> <span class='id identifier rubyid_rs'>rs</span>[<span class='op'>-</span><span class='int'>1</span>] <span class='op'>=</span> <span class='id identifier rubyid_make_ractor'>make_ractor</span>(<span class='id identifier rubyid_rs'>rs</span>[<span class='op'>-</span><span class='int'>2</span>]<span class='comma'>,</span> <span class='id identifier rubyid_rs'>rs</span>.<span class='id identifier rubyid_size'>size</span><span class='op'>-</span><span class='int'>1</span>)
-  <span class='id identifier rubyid_msg'>msg</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>x0</span><span class='tstring_end'>&#39;</span></span>
-  <span class='kw'>retry</span>
-<span class='kw'>end</span>
-
-<span class='comment'>#=&gt; [:receive, &quot;x0r9r9r8r7r6r5r4r3r2r1&quot;]</span></code></pre>
+<span class='id identifier rubyid_rs'>rs</span>.<span class='id identifier rubyid_last'>last</span> <span class='op'>&lt;&lt;</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>x0</span><span class='tstring_end'>&#39;</span></span>
+<span class='id identifier rubyid_p'>p</span> <span class='id identifier rubyid_result_port'>result_port</span>.<span class='id identifier rubyid_receive'>receive</span> <span class='comment'>#=&gt; &quot;x0r10r9r8r7r6r5r4r3r2r1&quot;</span></code></pre>
 <div id='footer'></div>
 </div> <!-- content  -->
 </div> <!-- y_main   -->
