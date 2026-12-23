@@ -63,6 +63,149 @@
 <div id='content' class='file'>
 <ul>
 <li>
+<p>Fix <code>has_many :through</code> and <code>has_one :through</code> associations keeping the first
+value of a default scope that changes between loads.</p>
+<p>The association reader looked for a default scope only on the target model
+and on the model that defines the source association. It missed one on any
+other model that the association goes through, such as in a nested
+<code>:through</code>, or on a subclass of the model that defines the source
+association:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Author</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Base.html" title="ActiveRecord::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_posts'>posts</span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span><span class='comma'>,</span> <span class='label'>through:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_posts'>posts</span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_likes'>likes</span><span class='comma'>,</span> <span class='label'>through:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span>
+<span class='kw'>end</span>
+
+<span class='kw'>class</span> <span class='const'>Post</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Base.html" title="ActiveRecord::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_default_scope'>default_scope</span> { <span class='id identifier rubyid_where'>where</span>(<span class='label'>blog_id:</span> <span class='const'>Current</span>.<span class='id identifier rubyid_blog'>blog</span>) }
+<span class='kw'>end</span>
+
+<span class='const'>Current</span>.<span class='id identifier rubyid_blog'>blog</span> <span class='op'>=</span> <span class='int'>1</span>
+<span class='id identifier rubyid_author'>author</span>.<span class='id identifier rubyid_likes'>likes</span>.<span class='id identifier rubyid_to_a'>to_a</span> <span class='comment'># =&gt; likes on posts of blog 1
+</span>
+<span class='const'>Current</span>.<span class='id identifier rubyid_blog'>blog</span> <span class='op'>=</span> <span class='int'>2</span>
+<span class='id identifier rubyid_author'>author</span>.<span class='id identifier rubyid_reload'>reload</span>.<span class='id identifier rubyid_likes'>likes</span>.<span class='id identifier rubyid_to_a'>to_a</span>
+<span class='comment'># Before: likes on posts of blog 1
+</span><span class='comment'># After:  likes on posts of blog 2</span></code></pre>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Respect <code>validate: false</code> when an association is declared again.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Firm</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Base.html" title="ActiveRecord::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_projects'>projects</span>
+<span class='kw'>end</span>
+
+<span class='kw'>class</span> <span class='const'>Agency</span> <span class='op'>&lt;</span> <span class='const'>Firm</span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_projects'>projects</span><span class='comma'>,</span> <span class='label'>foreign_key:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_firm_id'>firm_id</span><span class='comma'>,</span> <span class='label'>validate:</span> <span class='kw'>false</span>
+<span class='kw'>end</span>
+
+<span class='id identifier rubyid_agency'>agency</span>.<span class='id identifier rubyid_projects'>projects</span>.<span class='id identifier rubyid_build'>build</span> <span class='comment'># an invalid project
+</span><span class='id identifier rubyid_agency'>agency</span>.<span class='id identifier rubyid_valid?'>valid?</span>
+<span class='comment'># Before: false, because the validation added by Firm still ran.
+</span><span class='comment'># After: true.</span></code></pre>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Keep saving nested attributes when a subclass redeclares the association.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Firm</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Base.html" title="ActiveRecord::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_projects'>projects</span>
+  <span class='id identifier rubyid_accepts_nested_attributes_for'>accepts_nested_attributes_for</span> <span class='symbeg'>:</span><span class='id identifier rubyid_projects'>projects</span>
+<span class='kw'>end</span>
+
+<span class='kw'>class</span> <span class='const'>Agency</span> <span class='op'>&lt;</span> <span class='const'>Firm</span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_projects'>projects</span><span class='comma'>,</span> <span class='tlambda'>-&gt;</span> <span class='tlambeg'>{</span> <span class='id identifier rubyid_order'>order</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_name'>name</span>) }<span class='comma'>,</span> <span class='label'>foreign_key:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_firm_id'>firm_id</span>
+<span class='kw'>end</span>
+
+<span class='id identifier rubyid_agency'>agency</span>.<span class='id identifier rubyid_update'>update</span>(<span class='label'>projects_attributes:</span> [{ <span class='label'>id:</span> <span class='id identifier rubyid_project'>project</span>.<span class='id identifier rubyid_id'>id</span><span class='comma'>,</span> <span class='label'>name:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>New name</span><span class='tstring_end'>&quot;</span></span> }])
+<span class='comment'># Before: returned true without updating the project.
+</span><span class='comment'># After: updates the project.</span></code></pre>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Apply <code>scoping(all_queries: true)</code> to an association loaded inside a named scope.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Post</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Base.html" title="ActiveRecord::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_scope'>scope</span> <span class='symbeg'>:</span><span class='id identifier rubyid_written_by'>written_by</span><span class='comma'>,</span> <span class='tlambda'>-&gt;</span>(<span class='id identifier rubyid_author'>author</span>) <span class='tlambeg'>{</span> <span class='id identifier rubyid_where'>where</span>(<span class='label'>id:</span> <span class='id identifier rubyid_author'>author</span>.<span class='id identifier rubyid_posts'>posts</span>.<span class='id identifier rubyid_map'>map</span>(<span class='op'>&amp;</span><span class='symbeg'>:</span><span class='id identifier rubyid_id'>id</span>)) }
+<span class='kw'>end</span>
+
+<span class='const'>Post</span>.<span class='id identifier rubyid_where'>where</span>(<span class='label'>blog_id:</span> <span class='int'>1</span>).<span class='id identifier rubyid_scoping'>scoping</span>(<span class='label'>all_queries:</span> <span class='kw'>true</span>) <span class='kw'>do</span>
+  <span class='const'>Post</span>.<span class='id identifier rubyid_written_by'>written_by</span>(<span class='id identifier rubyid_author'>author</span>)
+<span class='kw'>end</span>
+<span class='comment'># Before: author.posts loaded the posts of every blog.
+</span><span class='comment'># After: author.posts loads only the posts of blog 1.</span></code></pre>
+<p><em>Bruno Costanzo</em></p>
+</li>
+<li>
+<p>Fix batching over a loaded relation when <code>cursor:</code> has an aliased attribute.</p>
+<p>The alias was left out when the loaded records were filtered and sorted, so
+<code>start:</code> and <code>finish:</code> were compared with the wrong columns.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Post</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Base.html" title="ActiveRecord::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_alias_attribute'>alias_attribute</span> <span class='symbeg'>:</span><span class='id identifier rubyid_rank'>rank</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_position'>position</span>
+<span class='kw'>end</span>
+
+<span class='const'>Post</span>.<span class='id identifier rubyid_all'>all</span>.<span class='id identifier rubyid_load'>load</span>.<span class='id identifier rubyid_find_each'>find_each</span>(<span class='label'>cursor:</span> [<span class='symbeg'>:</span><span class='id identifier rubyid_rank'>rank</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_id'>id</span>]<span class='comma'>,</span> <span class='label'>start:</span> [<span class='int'>3</span><span class='comma'>,</span> <span class='int'>1</span>]) { <span class='op'>|</span><span class='id identifier rubyid_post'>post</span><span class='op'>|</span> <span class='id identifier rubyid_post'>post</span>.<span class='id identifier rubyid_publish'>publish</span> }
+<span class='comment'># Before: compared `id` with 3, and visited the posts by id.
+</span><span class='comment'># After: starts at position 3, and visits the posts by position and id.</span></code></pre>
+<p><em>Rafael Mendonça França</em>, <em>Ali Romman</em></p>
+</li>
+<li>
+<p>Deprecate <code>ActiveRecord::ConnectionAdapters::PostgreSQLAdapter.create_unlogged_tables</code>.</p>
+<p>To create unlogged tables, pass <code>unlogged: true</code> to <code>create_table</code> instead:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_create_table'>create_table</span> <span class='symbeg'>:</span><span class='id identifier rubyid_import_rows'>import_rows</span><span class='comma'>,</span> <span class='label'>unlogged:</span> <span class='kw'>true</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_t'>t</span><span class='op'>|</span>
+  <span class='id identifier rubyid_t'>t</span>.<span class='id identifier rubyid_jsonb'>jsonb</span> <span class='symbeg'>:</span><span class='id identifier rubyid_payload'>payload</span>
+<span class='kw'>end</span></code></pre>
+<p>Setting <code>create_unlogged_tables</code> now emits a deprecation warning, whatever
+the value.</p>
+<p>Applications that set it to <code>true</code> only to make tests faster can set
+<code>synchronous_commit</code> to <code>off</code> through <code>variables</code> in the <code>test</code> environment
+of <code>config/database.yml</code>. Use it only for the test database: if the
+database server crashes, transactions that were reported as committed can
+be lost.</p>
+<p><em>Yasuo Honda</em></p>
+</li>
+<li>
+<p>Add the missing dirty tracking methods to store accessors.</p>
+<p><code>store_accessor</code> now also generates <code>will_save_change_to_key?</code>,
+<code>key_change_to_be_saved</code>, <code>key_in_database</code>, <code>key_previously_changed?</code>,
+<code>key_previous_change</code>, <code>key_previously_was</code> and <code>restore_key!</code>, and
+<code>key_changed?</code> and <code>saved_change_to_key?</code> accept <code>from:</code> and <code>to:</code>.</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_user'>user</span> <span class='op'>=</span> <span class='const'>User</span>.<span class='id identifier rubyid_create!'>create!</span>(<span class='label'>color:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>black</span><span class='tstring_end'>&quot;</span></span>)
+<span class='id identifier rubyid_user'>user</span>.<span class='id identifier rubyid_color'>color</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>red</span><span class='tstring_end'>&quot;</span></span>
+<span class='id identifier rubyid_user'>user</span>.<span class='id identifier rubyid_color_change_to_be_saved'>color_change_to_be_saved</span> <span class='comment'># =&gt; [&quot;black&quot;, &quot;red&quot;]</span></code></pre>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Apply <code>normalizes</code> to store accessors.</p>
+<p>A store key takes <code>normalizes</code> the way an attribute does, as long as the
+accessor is declared first. The normalization runs when the accessor is
+written, and not on a value read from the database or mutated in place.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>User</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Base.html" title="ActiveRecord::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_store'>store</span> <span class='symbeg'>:</span><span class='id identifier rubyid_settings'>settings</span><span class='comma'>,</span> <span class='label'>accessors:</span> [<span class='symbeg'>:</span><span class='id identifier rubyid_email'>email</span>]
+
+  <span class='id identifier rubyid_normalizes'>normalizes</span> <span class='symbeg'>:</span><span class='id identifier rubyid_email'>email</span><span class='comma'>,</span> <span class='label'>with:</span> <span class='tlambda'>-&gt;</span>(<span class='id identifier rubyid_email'>email</span>) <span class='tlambeg'>{</span> <span class='id identifier rubyid_email'>email</span>.<span class='id identifier rubyid_strip'>strip</span>.<span class='id identifier rubyid_downcase'>downcase</span> }
+<span class='kw'>end</span>
+
+<span class='id identifier rubyid_user'>user</span> <span class='op'>=</span> <span class='const'>User</span>.<span class='id identifier rubyid_new'>new</span>(<span class='label'>email:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'> CRUISE-CONTROL@EXAMPLE.COM\n</span><span class='tstring_end'>&quot;</span></span>)
+<span class='id identifier rubyid_user'>user</span>.<span class='id identifier rubyid_email'>email</span> <span class='comment'># =&gt; &quot;cruise-control@example.com&quot;</span></code></pre>
+<p>An accessor whose name would replace a method Active Record defines, such
+as <code>save</code>, now raises <code>ActiveRecord::DangerousAttributeError</code> instead of
+overriding it.</p>
+<p><code>encrypts</code> on a store key now raises
+<code>ActiveRecord::Encryption::Errors::Configuration</code> when the schema loads.
+An accessor is written into the store column before serialization, so the
+value went in unencrypted while <code>type_for_attribute</code> reported it as
+encrypted. Encrypt the store column itself instead.</p>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Reject <code>normalizes</code> on a delegated JSON key that shadows a column.</p>
+<p>When a <code>has_delegated_json</code> key goes by the name of a column, a
+<code>normalizes</code> for that name applied to the key and left the column
+unnormalized, in <code>write_attribute</code> and in a query. It now raises
+<code>ActiveRecord::ConfigurationError</code> when the schema loads. A key that
+shadows an <code>attribute</code> the model declares is unchanged.</p>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
 <p>Allow creating individual unlogged tables on PostgreSQL.</p>
 <p><code>create_table</code> now accepts an <code>unlogged:</code> option, so specific tables (such
 as import staging tables or caches) can be unlogged in any environment,
@@ -100,10 +243,12 @@ up with an incomplete or empty target, while <code>eager_load</code> dropped the
 and returned every associated record. The two disagreed about the same
 association, and <code>includes</code> picked between them on its own.</p>
 <p>With the option both run the scope once per owner with a <code>LATERAL</code>
-subquery, on adapters that support one (PostgreSQL, MySQL 8.0.14+).
-Where there is no <code>LATERAL</code> subquery to run it in, or the <code>limit</code> is one
-of a <code>has_many :through</code> chain, which belongs to the chain rather than to
-a link of it, it goes on being ignored, and the log says so once.</p>
+subquery, on adapters that support one (PostgreSQL, MySQL 8.0.14+). A
+<code>has_many :through</code> association takes the option too, where the scope
+runs across the whole chain, correlated to the owner. Where there is no
+<code>LATERAL</code> subquery to run it in, or the chain is not one the records can
+be read back from under the owner's limit, it goes on being ignored, and
+the log says so once.</p>
 <p><em>Ryuta Kamizono</em></p>
 </li>
 <li>

@@ -2077,16 +2077,26 @@ records instead:</p>
 <span class='kw'>end</span>
 
 <span class='const'>Author</span>.<span class='id identifier rubyid_preload'>preload</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_top_posts'>top_posts</span>) <span class='comment'># each author gets their own three posts</span></code></pre>
+<p>A <code>has_many :through</code> association takes the option too, where the <code>limit</code> picks
+each record's own associated records from across the whole chain:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Author</span> <span class='op'>&lt;</span> <span class='const'>ApplicationRecord</span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_posts'>posts</span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_top_comments'>top_comments</span><span class='comma'>,</span> <span class='tlambda'>-&gt;</span> <span class='tlambeg'>{</span> <span class='id identifier rubyid_order'>order</span>(<span class='label'>id:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_desc'>desc</span>).<span class='id identifier rubyid_limit'>limit</span>(<span class='int'>3</span>) }<span class='comma'>,</span>
+    <span class='label'>through:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_posts'>posts</span><span class='comma'>,</span> <span class='label'>source:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span><span class='comma'>,</span> <span class='label'>limits_per_record:</span> <span class='kw'>true</span>
+<span class='kw'>end</span></code></pre>
 <p>This takes running the scope once per record, which <code>preload</code> and <code>eager_load</code>
 do with a <code>LATERAL</code> subquery the scope goes into whole, so it needs a database
 that has one: PostgreSQL, or MySQL 8.0.14 and up. Where the database has none,
-or the <code>limit</code> is one of a <code>has_many :through</code> chain, which belongs to the chain
-rather than to a link of it, it goes on being ignored, and the log says so once
-for each reason, rather than leaving it to the records to tell.</p>
-<p>The option is one to leave off where the scope does not come back out of such a
-subquery as the association's own records: one that reads from a <code>FROM</code> clause
-of its own, or that <code>select</code>s without the columns the records are matched to
-their owners by, returns rows the association cannot be built from.</p>
+where the <code>limit</code> belongs to a link of a <code>has_many :through</code> chain or to the
+association read as its source rather than to the association itself, which
+loading the association leaves behind too, or where that source is a
+<code>belongs_to</code> association, which the records cannot be read back from one by
+one, it goes on being ignored, and the log says so once for each reason, rather
+than leaving it to the records to tell.</p>
+<p>A join reads every column of the table it stands in for, and leaves a <code>select</code>
+of the scope's own behind. A subquery in its place projects what that <code>select</code>
+named instead, so a scope that leaves out a column the query reads cannot be
+read back from one, and the option is one to leave off there.</p>
 <h4 id="_association_foreign_key_"><code>:association_foreign_key</code></h4>
 <p>The <code>:association_foreign_key</code> can be found on a <code>has_and_belongs_to_many</code>
 relationship. By convention, Rails assumes that the column in the join table

@@ -1811,14 +1811,33 @@ and <code>mariadb</code> connects to that port over TCP.</li>
 up performance but adds a risk of data loss if the database crashes. It is
 highly recommended that you do not enable this in a production environment.
 Defaults to <code>false</code> in all environments.</p>
-<p>To enable this for tests:</p>
-<pre class="code ruby"><code class="ruby"><span class='comment'># config/environments/test.rb
-</span>
-<span class='const'><a href="ActiveSupport.html" title="ActiveSupport (module)">ActiveSupport</a></span>.<span class='id identifier rubyid_on_load'><a href="ActiveSupport/LazyLoadHooks.html#on_load-instance_method" title="ActiveSupport::LazyLoadHooks#on_load (method)">on_load</a></span>(<span class='symbeg'>:</span><span class='id identifier rubyid_active_record_postgresqladapter'>active_record_postgresqladapter</span>) <span class='kw'>do</span>
-  <span class='kw'>self</span>.<span class='id identifier rubyid_create_unlogged_tables'>create_unlogged_tables</span> <span class='op'>=</span> <span class='kw'>true</span>
+<p>This setting is deprecated and will be removed in Rails 8.3. Setting it emits a
+deprecation warning, whatever the value.</p>
+<p>To create unlogged tables, pass <code>unlogged: true</code> to <code>create_table</code> instead:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_create_table'>create_table</span> <span class='symbeg'>:</span><span class='id identifier rubyid_import_rows'>import_rows</span><span class='comma'>,</span> <span class='label'>unlogged:</span> <span class='kw'>true</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_t'>t</span><span class='op'>|</span>
+  <span class='id identifier rubyid_t'>t</span>.<span class='id identifier rubyid_jsonb'>jsonb</span> <span class='symbeg'>:</span><span class='id identifier rubyid_payload'>payload</span>
 <span class='kw'>end</span></code></pre>
-<p>Individual tables can be created as unlogged regardless of this setting by
-passing <code>unlogged: true</code> to <code>create_table</code>.</p>
+<p>If you set it to <code>true</code> only to make tests faster, you can set
+<code>synchronous_commit</code> to <code>off</code> in the <code>test</code> environment of <code>config/database.yml</code>.
+Set it only on PostgreSQL databases:</p>
+<pre class="code yaml"><code class="yaml"># config/database.yml
+
+test:
+  &lt;&lt;: *default
+  database: my_app_test
+  variables:
+    synchronous_commit: &quot;off&quot;
+</code></pre>
+<p>Use this only for the test database. With <code>synchronous_commit</code> set to <code>off</code>,
+transactions that were reported as committed can be lost if the database server
+crashes. Never set it in production or in any environment whose data you need
+to keep.</p>
+<p>Tables already created as unlogged stay unlogged after you stop setting
+<code>create_unlogged_tables</code>. Recreate the test databases, including those for
+parallel testing such as <code>my_app_test_0</code>, which <code>bin/rails db:test:prepare</code>
+doesn't recreate. Recreate them before running migrations or dumping the schema
+in the test environment. Otherwise <code>unlogged: true</code> is written to
+<code>db/schema.rb</code> for those tables.</p>
 <h4 id="ActiveRecord_ConnectionAdapters_PostgreSQLAdapter_datetime_type_"><code>ActiveRecord::ConnectionAdapters::PostgreSQLAdapter.datetime_type</code></h4>
 <p>Controls what native type the Active Record PostgreSQL adapter should use when you call <code>datetime</code> in
 a migration or schema. It takes a symbol which must correspond to one of the
@@ -2189,40 +2208,15 @@ Defaults to <code>:null_session</code>, but will change to <code>:exception</cod
 </tr>
 </tbody>
 </table>
-<h4 id="config_action_controller_raise_on_open_redirects_"><code>config.action_controller.raise_on_open_redirects</code></h4>
-<p>Protect an application from unintentionally redirecting to an external host
-(also known as an &quot;open redirect&quot;) by making external redirects opt-in.</p>
-<p>When this configuration is set to <code>true</code>, an
-<code>ActionController::Redirecting::UnsafeRedirectError</code> will be raised when a URL
-with an external host is passed to <a href="https://api.rubyonrails.org/classes/ActionController/Redirecting.html#method-i-redirect_to">redirect_to</a>. If an open redirect should
-be allowed, then <code>allow_other_host: true</code> can be added to the call to
-<code>redirect_to</code>.</p>
-<table>
-<thead>
-<tr>
-<th>Starting with version</th>
-<th>The default value is</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>(original)</td>
-<td><code>false</code></td>
-</tr>
-</tbody>
-</table>
 <h4 id="config_action_controller_action_on_open_redirect_"><code>config.action_controller.action_on_open_redirect</code></h4>
-<p>Controls how Rails handles open redirect attempts (redirects to external hosts).</p>
-<p><strong>Note:</strong> This configuration replaces the deprecated <a href="#config-action-controller-raise-on-open-redirects"><code>config.action_controller.raise_on_open_redirects</code></a>
-option, which will be removed in a future Rails version. The new configuration provides more
-flexible control over open redirect protection.</p>
+<p>Controls how Rails handles open redirect attempts (redirects to external hosts)
+when calling <a href="https://api.rubyonrails.org/classes/ActionController/Redirecting.html#method-i-redirect_to">redirect_to</a>.</p>
 <p>When set to <code>:log</code>, Rails will log a warning when an open redirect is detected.
 When set to <code>:notify</code>, Rails will publish an <code>open_redirect.action_controller</code>
 notification event. When set to <code>:raise</code>, Rails will raise an
 <code>ActionController::Redirecting::UnsafeRedirectError</code>.</p>
-<p>If <code>raise_on_open_redirects</code> is set to <code>true</code>, it will take precedence
-over this configuration for backward compatibility, effectively forcing <code>:raise</code>
-behavior.</p>
+<p>To explicitly allow a redirect to a trusted external host, pass
+<code>allow_other_host: true</code> to <code>redirect_to</code>.</p>
 <p>The default value depends on the <code>config.load_defaults</code> target version:</p>
 <table>
 <thead>
@@ -2683,24 +2677,10 @@ defaults to <code>true</code>.</p>
 <li><code>:rescuable</code> - render error pages for exceptions declared by <a href="/configuring.html#config-action-dispatch-rescue-responses"><code>config.action_dispatch.rescue_responses</code></a></li>
 <li><code>:none</code> - raise all exceptions</li>
 </ul>
-<table>
-<thead>
-<tr>
-<th>Starting with version</th>
-<th>The default value is</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>(original)</td>
-<td><code>true</code></td>
-</tr>
-<tr>
-<td>7.1</td>
-<td><code>:all</code></td>
-</tr>
-</tbody>
-</table>
+<p>The only other accepted value is <code>nil</code>, which is treated as unset and behaves like
+<code>:all</code>. Other values, including <code>true</code> and <code>false</code>, raise an <code>ArgumentError</code> at boot.</p>
+<p>The default is <code>:all</code>, regardless of the version passed to <code>config.load_defaults</code>.
+New applications set <code>:rescuable</code> in <code>config/environments/test.rb</code>.</p>
 <h4 id="config_action_dispatch_strict_freshness_"><code>config.action_dispatch.strict_freshness</code></h4>
 <p>Configures whether the <code>ActionDispatch::ETag</code> middleware should prefer the <code>ETag</code> header over the <code>Last-Modified</code> header when both are present in the response.</p>
 <p>If set to <code>true</code>, when both headers are present only the <code>ETag</code> is considered as specified by RFC 7232 section 6.</p>
