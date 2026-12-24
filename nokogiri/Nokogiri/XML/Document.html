@@ -115,7 +115,7 @@
     </tr>
     <tr class='single'>
       <td id='t2_defined_in' class='box_2 o'>Defined in:</td>
-      <td class='box_rel'><a class='repo' href='https://github.com/sparklemotion/nokogiri/blob/main/lib/nokogiri/xml/document.rb#L14'>lib/nokogiri/xml/document.rb</a><span class='defines'>,<br /><a class='repo' href='https://github.com/sparklemotion/nokogiri/blob/main/ext/nokogiri/xml_comment.c#L14'>ext/nokogiri/xml_comment.c</a>,<br/> <a class='repo' href='https://github.com/sparklemotion/nokogiri/blob/main/ext/nokogiri/xml_document.c#L803'>ext/nokogiri/xml_document.c</a></span>
+      <td class='box_rel'><a class='repo' href='https://github.com/sparklemotion/nokogiri/blob/main/lib/nokogiri/xml/document.rb#L14'>lib/nokogiri/xml/document.rb</a><span class='defines'>,<br /><a class='repo' href='https://github.com/sparklemotion/nokogiri/blob/main/ext/nokogiri/xml_comment.c#L14'>ext/nokogiri/xml_comment.c</a>,<br/> <a class='repo' href='https://github.com/sparklemotion/nokogiri/blob/main/ext/nokogiri/xml_document.c#L811'>ext/nokogiri/xml_document.c</a></span>
       </td>
     </tr>
   </tbody>
@@ -1394,9 +1394,9 @@ can be configured before parsing. See Nokogiri::XML::ParseOptions for more infor
     <p>Create a new document from an IO object</p>
   </div>
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/sparklemotion/nokogiri/blob/main/ext/nokogiri/xml_document.c#L371-L419'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/sparklemotion/nokogiri/blob/main/ext/nokogiri/xml_document.c#L371-L422'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='371' data-end='419'></pre>
+  <pre class='lines_num' data-start='371' data-end='422'></pre>
   <div class='lines_code'>
 <pre><span class='info file'># File 'ext/nokogiri/xml_document.c', line 371</span></pre>
 <pre class='code cpp'>
@@ -1413,10 +1413,13 @@ noko_xml_document_s_read_io(VALUE rb_class,
   libxmlStructuredErrorHandlerState handler_state;
   VALUE rb_errors = rb_ary_new();
 
-  noko__structured_error_func_save_and_set(&amp;handler_state, (void *)rb_errors, noko__error_array_pusher);
-
+  /* convert the arguments before the error handler is installed, because these can raise */
   const char *c_url    = NIL_P(rb_url)      ? NULL : StringValueCStr(rb_url);
   const char *c_enc    = NIL_P(rb_encoding) ? NULL : StringValueCStr(rb_encoding);
+  int c_options        = (int)NUM2INT(rb_options);
+
+  noko__structured_error_func_save_and_set(&amp;handler_state, (void *)rb_errors, noko__error_array_pusher);
+
   noko_io_read_reset_exception();
   xmlDocPtr c_document = xmlReadIO(
                            (xmlInputReadCallback)noko_io_read_protected,
@@ -1424,7 +1427,7 @@ noko_xml_document_s_read_io(VALUE rb_class,
                            (void *)rb_io,
                            c_url,
                            c_enc,
-                           (int)NUM2INT(rb_options)
+                           c_options
                          );
   VALUE rb_io_read_exception = noko_io_read_take_exception();
 
@@ -1463,11 +1466,11 @@ noko_xml_document_s_read_io(VALUE rb_class,
     <p>Create a new document from a String</p>
   </div>
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/sparklemotion/nokogiri/blob/main/ext/nokogiri/xml_document.c#L427-L459'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/sparklemotion/nokogiri/blob/main/ext/nokogiri/xml_document.c#L430-L466'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='427' data-end='459'></pre>
+  <pre class='lines_num' data-start='430' data-end='466'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'ext/nokogiri/xml_document.c', line 427</span></pre>
+<pre><span class='info file'># File 'ext/nokogiri/xml_document.c', line 430</span></pre>
 <pre class='code cpp'>
 
 static VALUE
@@ -1480,13 +1483,17 @@ noko_xml_document_s_read_memory(VALUE rb_class,
   /* TODO: deprecate this method, parse should be the preferred entry point. then we can make this
      private. */
   VALUE rb_errors = rb_ary_new();
-  xmlSetStructuredErrorFunc((void *)rb_errors, noko__error_array_pusher);
 
-  const char *c_buffer = StringValuePtr(rb_input);
+  /* convert the arguments before the error handler is installed, because these can raise */
+  int c_options        = (int)NUM2INT(rb_options);
   const char *c_url    = NIL_P(rb_url)      ? NULL : StringValueCStr(rb_url);
   const char *c_enc    = NIL_P(rb_encoding) ? NULL : StringValueCStr(rb_encoding);
+  const char *c_buffer = StringValuePtr(rb_input);
   int c_buffer_len     = (int)RSTRING_LEN(rb_input);
-  xmlDocPtr c_document = xmlReadMemory(c_buffer, c_buffer_len, c_url, c_enc, (int)NUM2INT(rb_options));
+
+  xmlSetStructuredErrorFunc((void *)rb_errors, noko__error_array_pusher);
+
+  xmlDocPtr c_document = xmlReadMemory(c_buffer, c_buffer_len, c_url, c_enc, c_options);
 
   xmlSetStructuredErrorFunc(NULL, NULL);
 
@@ -1852,11 +1859,11 @@ should be included in the canonicalized document.</p>
 <div class='tags'>
   
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/sparklemotion/nokogiri/blob/main/ext/nokogiri/xml_document.c#L612-L700'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/sparklemotion/nokogiri/blob/main/ext/nokogiri/xml_document.c#L620-L708'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='612' data-end='700'></pre>
+  <pre class='lines_num' data-start='620' data-end='708'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'ext/nokogiri/xml_document.c', line 612</span></pre>
+<pre><span class='info file'># File 'ext/nokogiri/xml_document.c', line 620</span></pre>
 <pre class='code cpp'>
 
 static VALUE
@@ -2169,11 +2176,11 @@ more information.</p>
 and content respectively.  All of these parameters are optional.</p>
   </div>
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/sparklemotion/nokogiri/blob/main/ext/nokogiri/xml_document.c#L540-L580'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/sparklemotion/nokogiri/blob/main/ext/nokogiri/xml_document.c#L547-L588'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='540' data-end='580'></pre>
+  <pre class='lines_num' data-start='547' data-end='588'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'ext/nokogiri/xml_document.c', line 540</span></pre>
+<pre><span class='info file'># File 'ext/nokogiri/xml_document.c', line 547</span></pre>
 <pre class='code cpp'>
 
 static VALUE
@@ -2193,16 +2200,17 @@ noko_xml_document__create_entity(int argc, VALUE *argv, VALUE rb_document)
 
   libxmlStructuredErrorHandlerState handler_state;
   VALUE rb_errors = rb_ary_new();
+
+  /* convert the arguments before the error handler is installed, because these can raise */
+  int c_type               = (int)(NIL_P(rb_type) ? XML_INTERNAL_GENERAL_ENTITY : NUM2INT(rb_type));
+  const xmlChar *c_name    = (const xmlChar *)(NIL_P(rb_name) ? NULL : StringValueCStr(rb_name));
+  const xmlChar *c_ext_id  = (const xmlChar *)(NIL_P(rb_ext_id) ? NULL : StringValueCStr(rb_ext_id));
+  const xmlChar *c_sys_id  = (const xmlChar *)(NIL_P(rb_sys_id) ? NULL : StringValueCStr(rb_sys_id));
+  const xmlChar *c_content = (const xmlChar *)(NIL_P(rb_content) ? NULL : StringValueCStr(rb_content));
+
   noko__structured_error_func_save_and_set(&amp;handler_state, (void *)rb_errors, noko__error_array_pusher);
 
-  xmlEntityPtr c_entity = xmlAddDocEntity(
-                            c_document,
-                            (xmlChar *)(NIL_P(rb_name) ? NULL : StringValueCStr(rb_name)),
-                            (int)(NIL_P(rb_type) ? XML_INTERNAL_GENERAL_ENTITY : NUM2INT(rb_type)),
-                            (xmlChar *)(NIL_P(rb_ext_id) ? NULL : StringValueCStr(rb_ext_id)),
-                            (xmlChar *)(NIL_P(rb_sys_id) ? NULL : StringValueCStr(rb_sys_id)),
-                            (xmlChar *)(NIL_P(rb_content) ? NULL : StringValueCStr(rb_content))
-                          );
+  xmlEntityPtr c_entity = xmlAddDocEntity(c_document, c_name, c_type, c_ext_id, c_sys_id, c_content);
 
   noko__structured_error_func_restore(&amp;handler_state);
 
@@ -2541,11 +2549,11 @@ please direct your browser to
 <a href="http://tenderlovemaking.com/2009/04/23/namespaces-in-xml.html">http://tenderlovemaking.com/2009/04/23/namespaces-in-xml.html</a></p>
   </div>
 </div>
-  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/sparklemotion/nokogiri/blob/main/ext/nokogiri/xml_document.c#L519-L526'>GitHub</a>&#8202;]</span>
+  <span class='link_repo'>[&#8202;<a class='repo' href='https://github.com/sparklemotion/nokogiri/blob/main/ext/nokogiri/xml_document.c#L526-L533'>GitHub</a>&#8202;]</span>
 <div class='source_code h'>
-  <pre class='lines_num' data-start='519' data-end='526'></pre>
+  <pre class='lines_num' data-start='526' data-end='533'></pre>
   <div class='lines_code'>
-<pre><span class='info file'># File 'ext/nokogiri/xml_document.c', line 519</span></pre>
+<pre><span class='info file'># File 'ext/nokogiri/xml_document.c', line 526</span></pre>
 <pre class='code cpp'>
 
 static VALUE
