@@ -474,7 +474,78 @@ even if the rest of your application requires authentication. Also, the
 <code>before_action</code>s in your own controllers (such as requiring a logged-in user) do
 not apply to Active Storage’s built-in controllers.</p>
 <p>If your files require stricter access control, such as “a user may only view
-their own files”, you can replace the built-in controllers with your own
+their own files”, you have two options: add your own authorization to the
+built-in controllers through their <a href="configuring.html#load-hooks">load hooks</a>, or
+replace them entirely with your own controllers.</p>
+<h4 id="Adding_Authorization_to_the_Built_in_Controllers">Adding Authorization to the Built-in Controllers</h4>
+<p>Each controller runs a load hook, so you can include your own module into it
+from an initializer. The controllers do not inherit from your
+<code>ApplicationController</code>, so the module also has to find out who is signed in.
+This example uses the <code>Authentication</code> concern created by <code>bin/rails generate authentication</code>:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># app/controllers/concerns/blob_authorization.rb
+</span><span class='kw'>module</span> <span class='const'>BlobAuthorization</span>
+  <span class='id identifier rubyid_extend'>extend</span> <span class='const'><a href="ActiveSupport.html" title="ActiveSupport (module)">ActiveSupport</a></span><span class='op'>::</span><span class='const'><a href="ActiveSupport/Concern.html" title="ActiveSupport::Concern (module)">Concern</a></span>
+
+  <span class='id identifier rubyid_included'>included</span> <span class='kw'>do</span>
+    <span class='id identifier rubyid_include'>include</span> <span class='const'>Authentication</span>
+    <span class='id identifier rubyid_allow_unauthenticated_access'>allow_unauthenticated_access</span> <span class='comment'># authorize_blob refuses these requests instead
+</span>    <span class='id identifier rubyid_before_action'>before_action</span> <span class='symbeg'>:</span><span class='id identifier rubyid_authorize_blob'>authorize_blob</span>
+  <span class='kw'>end</span>
+
+  <span class='id identifier rubyid_private'>private</span>
+    <span class='kw'>def</span> <span class='id identifier rubyid_authorize_blob'>authorize_blob</span>
+      <span class='id identifier rubyid_head'>head</span> <span class='symbeg'>:</span><span class='id identifier rubyid_not_found'>not_found</span> <span class='kw'>unless</span> <span class='id identifier rubyid_authenticated?'>authenticated?</span> <span class='op'>&amp;&amp;</span> <span class='const'>Current</span>.<span class='id identifier rubyid_user'>user</span>.<span class='id identifier rubyid_owns?'>owns?</span>(<span class='ivar'>@blob</span>)
+    <span class='kw'>end</span>
+
+    <span class='kw'>def</span> <span class='id identifier rubyid_publicly_cacheable?'>publicly_cacheable?</span>
+      <span class='kw'>false</span>
+    <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<p><code>owns?</code> is a method you write, with the rule that fits your application.</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># config/initializers/active_storage_authorization.rb
+</span><span class='qsymbols'><span class='qsymbols_beg'>%i[</span><span class='words_sep'>
+</span><span class='words_sep'>  </span><span class='tstring_content'>active_storage_blobs_proxy_controller</span><span class='words_sep'>
+</span><span class='words_sep'>  </span><span class='tstring_content'>active_storage_blobs_redirect_controller</span><span class='words_sep'>
+</span><span class='words_sep'>  </span><span class='tstring_content'>active_storage_representations_proxy_controller</span><span class='words_sep'>
+</span><span class='words_sep'>  </span><span class='tstring_content'>active_storage_representations_redirect_controller</span><span class='words_sep'>
+</span><span class='tstring_end'>]</span></span>.<span class='id identifier rubyid_each'>each</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_hook'>hook</span><span class='op'>|</span>
+  <span class='const'><a href="ActiveSupport.html" title="ActiveSupport (module)">ActiveSupport</a></span>.<span class='id identifier rubyid_on_load'><a href="ActiveSupport/LazyLoadHooks.html#on_load-instance_method" title="ActiveSupport::LazyLoadHooks#on_load (method)">on_load</a></span>(<span class='id identifier rubyid_hook'>hook</span>) <span class='kw'>do</span>
+    <span class='id identifier rubyid_include'>include</span> <span class='const'>BlobAuthorization</span>
+  <span class='kw'>end</span>
+<span class='kw'>end</span>
+
+<span class='comment'># The direct uploads controller has no blob to authorize yet.
+</span><span class='const'><a href="ActiveSupport.html" title="ActiveSupport (module)">ActiveSupport</a></span>.<span class='id identifier rubyid_on_load'><a href="ActiveSupport/LazyLoadHooks.html#on_load-instance_method" title="ActiveSupport::LazyLoadHooks#on_load (method)">on_load</a></span>(<span class='symbeg'>:</span><span class='id identifier rubyid_active_storage_direct_uploads_controller'>active_storage_direct_uploads_controller</span>) <span class='kw'>do</span>
+  <span class='id identifier rubyid_include'>include</span> <span class='const'>Authentication</span>
+  <span class='id identifier rubyid_allow_unauthenticated_access'>allow_unauthenticated_access</span>
+  <span class='id identifier rubyid_before_action'>before_action</span> { <span class='id identifier rubyid_head'>head</span> <span class='symbeg'>:</span><span class='id identifier rubyid_unauthorized'>unauthorized</span> <span class='kw'>unless</span> <span class='id identifier rubyid_authenticated?'>authenticated?</span> }
+<span class='kw'>end</span></code></pre>
+<p>By default, the proxy controllers let browsers and CDNs cache full responses
+forever, and a CDN would serve its copy without asking your application. When
+<code>publicly_cacheable?</code> returns <code>false</code>, they send <code>Cache-Control: no-store</code>
+instead. The method can use <code>@blob</code> to decide for each file. Copies that browsers
+and CDNs stored before you added the method stay there: purge the CDN, and
+expect browsers to keep using theirs.</p>
+<p>WARNING: The redirect controllers check the request and then redirect to a
+service URL. Anyone who has that URL can download the file, without this check,
+until the URL expires (see <a href="#expiring-urls">Expiring URLs</a>). If the service is
+<a href="#public-access">public</a>, its URLs never expire.</p>
+<p>If every download has to be authorized, keep the service private, serve files
+through the proxy controllers and refuse requests to the redirect controllers,
+which stay routed even when your application only generates proxy URLs:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># config/initializers/active_storage_proxy_only.rb
+</span><span class='const'><a href="Rails.html" title="Rails (module)">Rails</a></span>.<span class='id identifier rubyid_application'><a href="Rails.html#application-class_method" title="Rails.application (method)">application</a></span>.<span class='id identifier rubyid_config'>config</span>.<span class='id identifier rubyid_active_storage'>active_storage</span>.<span class='id identifier rubyid_resolve_model_to_route'>resolve_model_to_route</span> <span class='op'>=</span> <span class='symbeg'>:</span><span class='id identifier rubyid_rails_storage_proxy'>rails_storage_proxy</span>
+
+<span class='qsymbols'><span class='qsymbols_beg'>%i[</span><span class='words_sep'>
+</span><span class='words_sep'>  </span><span class='tstring_content'>active_storage_blobs_redirect_controller</span><span class='words_sep'>
+</span><span class='words_sep'>  </span><span class='tstring_content'>active_storage_representations_redirect_controller</span><span class='words_sep'>
+</span><span class='tstring_end'>]</span></span>.<span class='id identifier rubyid_each'>each</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_hook'>hook</span><span class='op'>|</span>
+  <span class='const'><a href="ActiveSupport.html" title="ActiveSupport (module)">ActiveSupport</a></span>.<span class='id identifier rubyid_on_load'><a href="ActiveSupport/LazyLoadHooks.html#on_load-instance_method" title="ActiveSupport::LazyLoadHooks#on_load (method)">on_load</a></span>(<span class='id identifier rubyid_hook'>hook</span>) <span class='kw'>do</span>
+    <span class='id identifier rubyid_before_action'>before_action</span> { <span class='id identifier rubyid_head'>head</span> <span class='symbeg'>:</span><span class='id identifier rubyid_not_found'>not_found</span> }
+  <span class='kw'>end</span>
+<span class='kw'>end</span></code></pre>
+<h4 id="Replacing_the_Built_in_Controllers">Replacing the Built-in Controllers</h4>
+<p>Alternatively, you can replace the built-in controllers with your own
 authenticated controllers. These controllers should wrap the behavior of the
 following built-in controllers but apply your own authorization logic before
 serving the file :</p>

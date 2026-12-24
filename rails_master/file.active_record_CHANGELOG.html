@@ -63,6 +63,198 @@
 <div id='content' class='file'>
 <ul>
 <li>
+<p>Fix <code>limit</code> and <code>offset</code> with an eager loaded collection on models with a
+composite primary key.</p>
+<p>The limited keys were matched column by column, which also matched other
+combinations of their values:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># Primary key: [:shop_id, :number]
+</span><span class='const'>Order</span>.<span class='id identifier rubyid_eager_load'>eager_load</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_line_items'>line_items</span>).<span class='id identifier rubyid_limit'>limit</span>(<span class='int'>4</span>).<span class='id identifier rubyid_delete_all'>delete_all</span>
+<span class='comment'># Before: could delete more than 4 orders.
+</span><span class='comment'># After: deletes 4 orders.</span></code></pre>
+<p><em>Andy Wang</em></p>
+</li>
+<li>
+<p>Fix a YAML serialized column raising <code>Psych::DisallowedClass</code> when it is
+assigned an <code>ActiveSupport::HashWithIndifferentAccess</code>.</p>
+<p><code>accepts_nested_attributes_for</code> and strong parameters both hand the
+attribute an indifferent hash, which the safe coder refuses to dump. It is
+dumped as a regular Hash now, unless <code>HashWithIndifferentAccess</code> is among
+the column's permitted classes.</p>
+<p>Fixes #46684.</p>
+<p><em>Bindles</em></p>
+</li>
+<li>
+<p>Update <code>updated_at</code> in memory when <code>increment!</code> runs with <code>touch: true</code>.</p>
+<p>Fixes #44479.</p>
+<p><em>Bindles</em></p>
+</li>
+<li>
+<p>Fix PostgreSQL migrations ignoring the <code>precision</code> option for <code>timestamptz</code>
+columns.</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_t'>t</span>.<span class='id identifier rubyid_timestamptz'>timestamptz</span> <span class='symbeg'>:</span><span class='id identifier rubyid_published_at'>published_at</span><span class='comma'>,</span> <span class='label'>precision:</span> <span class='int'>3</span>
+<span class='comment'># Before: &quot;published_at&quot; timestamptz
+</span><span class='comment'># After:  &quot;published_at&quot; timestamptz(3)</span></code></pre>
+<p>Loading <code>schema.rb</code> also lost the precision of existing columns. A precision
+out of the range from 0 to 6 now raises <code>ArgumentError</code>, as it does for
+<code>datetime</code> and <code>timestamp</code> columns.</p>
+<p><em>Kuba Suder</em></p>
+</li>
+<li>
+<p>Include the schema name of the table when dumping <code>NOT VALID</code> or
+<code>NOT ENFORCED</code> check constraints of multiple PostgreSQL schemas.</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># Before
+</span><span class='id identifier rubyid_create_table'>create_table</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>test_schema.products</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>force:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_cascade'>cascade</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_t'>t</span><span class='op'>|</span>
+  <span class='comment'># ...
+</span><span class='kw'>end</span>
+
+<span class='id identifier rubyid_add_check_constraint'>add_check_constraint</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>products</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>price &gt; 0</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>name:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>price_check</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>validate:</span> <span class='kw'>false</span>
+
+<span class='comment'># After
+</span><span class='id identifier rubyid_add_check_constraint'>add_check_constraint</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>test_schema.products</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>price &gt; 0</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>name:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>price_check</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>validate:</span> <span class='kw'>false</span></code></pre>
+<p>Previously, loading the schema could fail or add the constraint to a table
+with the same name in another schema.</p>
+<p><em>Yasuo Honda</em></p>
+</li>
+<li>
+<p>Fix a deadlock between the connection pool reaper and removing a pool.</p>
+<p>When a pool was removed, replaced or disconnected with
+<code>ActiveRecord.disconnect_all!</code> while the reaper opened that pool's first
+connection, both threads waited for each other forever.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Keep <code>schema_migrations</code> and <code>ar_internal_metadata</code> when truncating all
+tables on PostgreSQL with a schema in <code>table_name_prefix</code>.</p>
+<p>With <code>table_name_prefix = &quot;my_schema.&quot;</code>, <code>db:truncate_all</code> and the reset of
+parallel test databases could empty both tables.</p>
+<p><em>Yasuo Honda</em></p>
+</li>
+<li>
+<p>Match several tuples in <code>where</code> with a list of rows on MySQL and SQLite.</p>
+<pre class="code ruby"><code class="ruby"><span class='const'>Article</span>.<span class='id identifier rubyid_where'>where</span>([<span class='symbeg'>:</span><span class='id identifier rubyid_author_id'>author_id</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_id'>id</span>] <span class='op'>=&gt;</span> [[<span class='int'>15</span><span class='comma'>,</span> <span class='int'>1</span>]<span class='comma'>,</span> [<span class='int'>15</span><span class='comma'>,</span> <span class='int'>2</span>]])
+<span class='comment'># Before: WHERE (author_id = 15 AND id = 1 OR author_id = 15 AND id = 2)
+</span><span class='comment'># After:  WHERE ((author_id, id) IN ((15, 1), (15, 2)))</span></code></pre>
+<p>This is much faster on MySQL with thousands of tuples, and no longer raises
+&quot;Expression tree is too large&quot; on SQLite with more than about 1,000. MySQL
+also gets <code>id IN (1, 2)</code>, so that it can use an index on either column.</p>
+<p>Tuples with <code>nil</code> or a range are still matched one by one, as are tuples
+with a <code>time</code> column on MySQL. PostgreSQL keeps using <code>OR</code>, and so do
+adapters outside of Rails unless their Arel visitor inherits from the MySQL
+or SQLite one.</p>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Fix joining an association after a join on <code>Arel::SelectManager#lateral</code> with
+a name.</p>
+<p><code>joins</code> with an association, or <code>includes</code> with a reference to another
+table, raised <code>NoMethodError</code> when the relation also had such a join:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_latest'>latest</span> <span class='op'>=</span> <span class='const'>Comment</span>.<span class='id identifier rubyid_where'>where</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>comments.post_id = posts.id</span><span class='tstring_end'>&quot;</span></span>).<span class='id identifier rubyid_order'>order</span>(<span class='label'>id:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_desc'>desc</span>).<span class='id identifier rubyid_limit'>limit</span>(<span class='int'>1</span>).<span class='id identifier rubyid_arel'>arel</span>.<span class='id identifier rubyid_lateral'>lateral</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>latest</span><span class='tstring_end'>&quot;</span></span>)
+<span class='id identifier rubyid_on'>on</span> <span class='op'>=</span> <span class='const'><a href="Arel.html" title="Arel (module)">Arel</a></span><span class='op'>::</span><span class='const'><a href="Arel/Nodes.html" title="Arel::Nodes (module)">Nodes</a></span><span class='op'>::</span><span class='const'>On</span>.<span class='id identifier rubyid_new'>new</span>(<span class='const'><a href="Arel.html" title="Arel (module)">Arel</a></span><span class='op'>::</span><span class='const'><a href="Arel/Nodes.html" title="Arel::Nodes (module)">Nodes</a></span><span class='op'>::</span><span class='const'><a href="Arel/Nodes/True.html" title="Arel::Nodes::True (class)">True</a></span>.<span class='id identifier rubyid_new'>new</span>)
+
+<span class='const'>Post</span>.<span class='id identifier rubyid_joins'>joins</span>(<span class='const'><a href="Arel.html" title="Arel (module)">Arel</a></span><span class='op'>::</span><span class='const'><a href="Arel/Nodes.html" title="Arel::Nodes (module)">Nodes</a></span><span class='op'>::</span><span class='const'><a href="Arel/Nodes/OuterJoin.html" title="Arel::Nodes::OuterJoin (class)">OuterJoin</a></span>.<span class='id identifier rubyid_new'>new</span>(<span class='id identifier rubyid_latest'>latest</span><span class='comma'>,</span> <span class='id identifier rubyid_on'>on</span>)).<span class='id identifier rubyid_joins'>joins</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span>)</code></pre>
+<p>Fixes #38618.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Fix joining an association after a join on an aliased <a href="Arel.html" title="Arel (module)"><code>Arel</code></a> function.</p>
+<p>Since Rails 8.1, <code>joins</code> with an association, or <code>includes</code> with a reference
+to another table, raised <code>NoMethodError</code> when the relation also had such a
+join:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_series'>series</span> <span class='op'>=</span> <span class='const'><a href="Arel.html" title="Arel (module)">Arel</a></span><span class='op'>::</span><span class='const'><a href="Arel/Nodes.html" title="Arel::Nodes (module)">Nodes</a></span><span class='op'>::</span><span class='const'><a href="Arel/Nodes/NamedFunction.html" title="Arel::Nodes::NamedFunction (class)">NamedFunction</a></span>.<span class='id identifier rubyid_new'><a href="Arel/Nodes/NamedFunction.html#new-class_method" title="Arel::Nodes::NamedFunction.new (method)">new</a></span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>generate_series</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> [<span class='int'>1</span><span class='comma'>,</span> <span class='int'>3</span>]).<span class='id identifier rubyid_as'><a href="Arel/AliasPredication.html#as-instance_method" title="Arel::AliasPredication#as (method)">as</a></span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>series</span><span class='tstring_end'>&quot;</span></span>)
+<span class='id identifier rubyid_on'>on</span> <span class='op'>=</span> <span class='const'><a href="Arel.html" title="Arel (module)">Arel</a></span><span class='op'>::</span><span class='const'><a href="Arel/Nodes.html" title="Arel::Nodes (module)">Nodes</a></span><span class='op'>::</span><span class='const'>On</span>.<span class='id identifier rubyid_new'>new</span>(<span class='const'><a href="Arel.html" title="Arel (module)">Arel</a></span>.<span class='id identifier rubyid_sql'><a href="Arel.html#sql-class_method" title="Arel.sql (method)">sql</a></span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>1 = 1</span><span class='tstring_end'>&quot;</span></span>))
+
+<span class='const'>Post</span>.<span class='id identifier rubyid_joins'>joins</span>(<span class='const'><a href="Arel.html" title="Arel (module)">Arel</a></span><span class='op'>::</span><span class='const'><a href="Arel/Nodes.html" title="Arel::Nodes (module)">Nodes</a></span><span class='op'>::</span><span class='const'><a href="Arel/Nodes/InnerJoin.html" title="Arel::Nodes::InnerJoin (class)">InnerJoin</a></span>.<span class='id identifier rubyid_new'>new</span>(<span class='id identifier rubyid_series'>series</span><span class='comma'>,</span> <span class='id identifier rubyid_on'>on</span>)).<span class='id identifier rubyid_joins'>joins</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span>)</code></pre>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Fix <code>NoMethodError</code> when <code>includes</code> is used with <code>joins</code> on an association
+whose scope has a string join and a condition on the joined table.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>User</span> <span class='op'>&lt;</span> <span class='const'>ApplicationRecord</span>
+  <span class='id identifier rubyid_has_one'>has_one</span> <span class='symbeg'>:</span><span class='id identifier rubyid_profile'>profile</span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_comments_on_published_posts'>comments_on_published_posts</span><span class='comma'>,</span> <span class='tlambda'>-&gt;</span> <span class='tlambeg'>{</span>
+    <span class='id identifier rubyid_joins'>joins</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>JOIN posts ON posts.id = comments.post_id</span><span class='tstring_end'>&quot;</span></span>).<span class='id identifier rubyid_where'>where</span>(<span class='label'>posts:</span> { <span class='label'>published:</span> <span class='kw'>true</span> })
+  }<span class='comma'>,</span> <span class='label'>class_name:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Comment</span><span class='tstring_end'>&quot;</span></span>
+<span class='kw'>end</span>
+
+<span class='const'>User</span>.<span class='id identifier rubyid_includes'>includes</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_profile'>profile</span>).<span class='id identifier rubyid_joins'>joins</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_comments_on_published_posts'>comments_on_published_posts</span>).<span class='id identifier rubyid_where'>where</span>(<span class='label'>profiles:</span> { <span class='label'>id:</span> <span class='int'>1</span> })
+<span class='comment'># =&gt; undefined method &#39;scan&#39; for an instance of Arel::Nodes::And</span></code></pre>
+<p>Fixes #56835.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Drop a thread's lease on a borrowed connection that is no longer pinned.</p>
+<p>With transactional tests, threads share the pinned connection. A thread
+that was still working when the test ended, such as an Active Job <code>:async</code>
+worker, kept its lease on that connection after it went back to the pool.
+It could then run queries on a connection another thread had checked out,
+and raise <code>Cannot expire connection</code> when it released it. The lease is now
+dropped when the thread looks it up after the connection was unpinned,
+unless the connection has been pinned again.</p>
+<p><em>Tong-bit-art</em></p>
+</li>
+<li>
+<p>Don't check out a connection in <code>cache_version</code>.</p>
+<p>On SQLite, <code>cache_version</code> and <code>cache_key</code> checked out a connection only to
+read its default timezone. They raised <code>ActiveRecord::ConnectionTimeoutError</code>
+when all the connections of the pool were in use, even for a loaded record.</p>
+<p><em>Marcello Costagliola</em></p>
+</li>
+<li>
+<p>Include connection pool identity and state in <code>ConnectionTimeoutError</code>
+messages.</p>
+<p>When a checkout times out, the message now ends with the environment,
+database configuration name, role and shard of the pool, and its <code>stat</code>
+values. The <code>primary</code> name and the <code>default</code> shard are left out.</p>
+<p><em>Andrei Makarov</em></p>
+</li>
+<li>
+<p>Fix <code>dup</code> of a new record marking attributes that were never assigned as
+coming from the user.</p>
+<p>Saving the duplicate inserted <code>NULL</code> in columns with a default function,
+instead of letting the database fill them in.</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># t.datetime :published_at, default: -&gt; { &quot;CURRENT_TIMESTAMP&quot; }
+</span><span class='id identifier rubyid_post'>post</span> <span class='op'>=</span> <span class='const'>Post</span>.<span class='id identifier rubyid_new'>new</span>(<span class='label'>title:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Hello</span><span class='tstring_end'>&quot;</span></span>).<span class='id identifier rubyid_dup'>dup</span>
+<span class='id identifier rubyid_post'>post</span>.<span class='id identifier rubyid_published_at_came_from_user?'>published_at_came_from_user?</span> <span class='comment'># =&gt; false
+</span><span class='id identifier rubyid_post'>post</span>.<span class='id identifier rubyid_save!'>save!</span>
+<span class='id identifier rubyid_post'>post</span>.<span class='id identifier rubyid_reload'>reload</span>.<span class='id identifier rubyid_published_at'>published_at</span> <span class='comment'># =&gt; the current time, was nil</span></code></pre>
+<p>Fixes #50971.</p>
+<p><em>Bindles</em>, <em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Fix <code>DateTime</code> binds losing their offset with <code>mysql2</code> prepared statements.</p>
+<p>A <code>DateTime</code> given to a SQL fragment was sent with its own date and time
+fields, without being converted to <code>ActiveRecord.default_timezone</code>, so the
+query could silently match the wrong rows. The same happened to a <code>Time</code>
+with an explicit offset when <code>default_timezone</code> is <code>:local</code>.</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_datetime'>datetime</span> <span class='op'>=</span> <span class='const'><a href="DateTime.html" title="DateTime (class)">DateTime</a></span>.<span class='id identifier rubyid_new'>new</span>(<span class='int'>2024</span><span class='comma'>,</span> <span class='int'>1</span><span class='comma'>,</span> <span class='int'>1</span><span class='comma'>,</span> <span class='int'>12</span><span class='comma'>,</span> <span class='int'>0</span><span class='comma'>,</span> <span class='int'>0</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>+03:00</span><span class='tstring_end'>&quot;</span></span>)
+<span class='const'>Post</span>.<span class='id identifier rubyid_where'>where</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>published_at = ?</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='id identifier rubyid_datetime'>datetime</span>) <span class='comment'># now looks for 09:00:00 UTC</span></code></pre>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Fix <code>foreign_key_exists?</code> and <code>remove_foreign_key</code> on PostgreSQL when the
+target table is schema qualified and its schema is on the <code>search_path</code>.</p>
+<p>Previously, rolling back this migration raised <code>ArgumentError</code> when <code>test</code>
+was on the <code>search_path</code>:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_add_reference'>add_reference</span> <span class='symbeg'>:</span><span class='id identifier rubyid_orders'>orders</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_user'>user</span><span class='comma'>,</span> <span class='label'>foreign_key:</span> { <span class='label'>to_table:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>test.users</span><span class='tstring_end'>&quot;</span></span> }</code></pre>
+<p>Fixes #52888.</p>
+<p><em>Tobias Egli</em></p>
+</li>
+<li>
+<p>Fix the first query after a column is added or removed raising with <code>mysql2</code>
+prepared statements.</p>
+<p>A cached <code>SELECT *</code> raised <code>ActiveRecord::StatementInvalid</code> when the table's
+columns had changed. The statement is now prepared again and the query
+retried, when Active Record knows it is safe to run twice.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Raise an <code>ArgumentError</code> when <code>statement_limit</code> is less than <code>1</code> and
+prepared statements are enabled.</p>
+<p>The first query that cached a statement used to raise a <code>NoMethodError</code>. To
+disable prepared statements, set <code>prepared_statements: false</code>.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
 <p>Fix <code>has_many :through</code> and <code>has_one :through</code> associations keeping the first
 value of a default scope that changes between loads.</p>
 <p>The association reader looked for a default scope only on the target model
