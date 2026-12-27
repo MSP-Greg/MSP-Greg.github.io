@@ -103,6 +103,7 @@
 <li><a href="#config-action-view-erb-implementation"><code>config.action_view.erb_implementation</code></a>: <code>:herb</code></li>
 <li><a href="#config-active-job-enqueue-after-transaction-commit"><code>config.active_job.enqueue_after_transaction_commit</code></a>: <code>true</code></li>
 <li><a href="#config-active-record-association-scope-keeps-owner-conditions"><code>config.active_record.association_scope_keeps_owner_conditions</code></a>: <code>true</code></li>
+<li><a href="#config-active-record-association-scope-keeps-source-type-condition"><code>config.active_record.association_scope_keeps_source_type_condition</code></a>: <code>true</code></li>
 <li><a href="#config-active-record-association-scope-keeps-sti-type-condition"><code>config.active_record.association_scope_keeps_sti_type_condition</code></a>: <code>true</code></li>
 <li><a href="#config-active-record-enum-array-uses-column-type"><code>config.active_record.enum_array_uses_column_type</code></a>: <code>true</code></li>
 <li><a href="#config-active-record-postgresql-adapter-decode-bytea"><code>config.active_record.postgresql_adapter_decode_bytea</code></a>: <code>true</code></li>
@@ -1595,6 +1596,45 @@ warning is shown.</p>
 </tr>
 </tbody>
 </table>
+<h4 id="config_active_record_association_scope_keeps_source_type_condition_"><code>config.active_record.association_scope_keeps_source_type_condition</code></h4>
+<p>Specifies whether a <code>has_many :through</code> association always applies the
+condition on the type of its polymorphic source that <code>source_type:</code> adds.
+When <code>true</code>, it is kept even when the association scope removes or replaces
+it, e.g. with <code>unscope</code> or <code>rewhere</code>, when loading the association, the same
+as preloading, joining and eager loading it. Narrowing it to, or widening it
+over, types whose records are in the same table, e.g.
+<code>rewhere(taggable_type: [&quot;Post&quot;, &quot;NamedPost&quot;])</code>, is still allowed.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Tag</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Base.html" title="ActiveRecord::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_taggings'>taggings</span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_posts'>posts</span><span class='comma'>,</span> <span class='tlambda'>-&gt;</span> <span class='tlambeg'>{</span> <span class='id identifier rubyid_unscope'>unscope</span>(<span class='label'>where:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>taggings.taggable_type</span><span class='tstring_end'>&quot;</span></span>) }<span class='comma'>,</span>
+    <span class='label'>through:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_taggings'>taggings</span><span class='comma'>,</span> <span class='label'>source:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_taggable'>taggable</span><span class='comma'>,</span> <span class='label'>source_type:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Post</span><span class='tstring_end'>&quot;</span></span>
+<span class='kw'>end</span>
+
+<span class='id identifier rubyid_tag'>tag</span>.<span class='id identifier rubyid_posts'>posts</span>
+<span class='comment'># true:  SELECT &quot;posts&quot;.* FROM &quot;posts&quot; INNER JOIN &quot;taggings&quot; ON &quot;posts&quot;.&quot;id&quot; = &quot;taggings&quot;.&quot;taggable_id&quot; WHERE &quot;taggings&quot;.&quot;tag_id&quot; = ? AND &quot;taggings&quot;.&quot;taggable_type&quot; = &#39;Post&#39;
+</span><span class='comment'># false: SELECT &quot;posts&quot;.* FROM &quot;posts&quot; INNER JOIN &quot;taggings&quot; ON &quot;posts&quot;.&quot;id&quot; = &quot;taggings&quot;.&quot;taggable_id&quot; WHERE &quot;taggings&quot;.&quot;tag_id&quot; = ?</span></code></pre>
+<p>When <code>false</code>, the association scope can remove it as before, and a
+deprecation warning is shown. To load records of other types, declare one
+association per <code>source_type:</code>.</p>
+<p>The default value depends on the <code>config.load_defaults</code> target version:</p>
+<table>
+<thead>
+<tr>
+<th>Starting with version</th>
+<th>The default value is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(original)</td>
+<td><code>false</code></td>
+</tr>
+<tr>
+<td>8.2</td>
+<td><code>true</code></td>
+</tr>
+</tbody>
+</table>
 <h4 id="config_active_record_association_scope_keeps_sti_type_condition_"><code>config.active_record.association_scope_keeps_sti_type_condition</code></h4>
 <p>Specifies whether an association always applies the STI type conditions of
 the classes it loads and loads through. When <code>true</code>, they are kept even when
@@ -2004,6 +2044,23 @@ cannot be expressed as a join.</p>
 </tr>
 </tbody>
 </table>
+<h4 id="config_active_record_limits_per_record_by_default_"><code>config.active_record.limits_per_record_by_default</code></h4>
+<p>Applies a <code>limit</code> or <code>offset</code> in an association's scope to each record's own associated records, rather
+than to the one query that loads them for many records at once.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Author</span> <span class='op'>&lt;</span> <span class='const'>ApplicationRecord</span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_top_posts'>top_posts</span><span class='comma'>,</span> <span class='tlambda'>-&gt;</span> <span class='tlambeg'>{</span> <span class='id identifier rubyid_order'>order</span>(<span class='label'>score:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_desc'>desc</span>).<span class='id identifier rubyid_limit'>limit</span>(<span class='int'>3</span>) }<span class='comma'>,</span> <span class='label'>class_name:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Post</span><span class='tstring_end'>&quot;</span></span>
+<span class='kw'>end</span>
+
+<span class='const'>Author</span>.<span class='id identifier rubyid_preload'>preload</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_top_posts'>top_posts</span>)
+<span class='comment'># false: three posts in all, which the first authors get
+</span><span class='comment'># true:  three posts for each author</span></code></pre>
+<p>An association leaves it off with <code>limits_per_record: false</code>, and takes it without this enabled with
+<code>limits_per_record: true</code>. The attribute is read off the model that declares the association, so a
+model can take it for its own associations alone. Where the limit cannot be applied per record, it goes
+on covering the query as a whole, and the log says so. See
+<a href="association_basics.html#limits-per-record">the association basics guide</a> for what that takes and where
+it does not reach.</p>
+<p>The default value is <code>false</code>, and <code>config.load_defaults</code> does not change it.</p>
 <h4 id="config_active_record_shuffle_unordered_selects_"><code>config.active_record.shuffle_unordered_selects</code></h4>
 <p>Shuffles the rows of every <code>SELECT</code> Active Record generates that has no <code>ORDER BY</code> clause.</p>
 <p>The order of such a query is not specified: the database is free to return the rows in any order, and that
@@ -4265,6 +4322,40 @@ production:
   adapter: mysql2
   advisory_locks: false
 </code></pre>
+<p><code>bin/rails dbconsole</code> and the structure dump and load pass connection options from <code>config/database.yml</code> to the command-line client they run. By default that is <code>mariadb</code> and <code>mariadb-dump</code> when they are on the <code>PATH</code>, and <code>mysql</code> and <code>mysqldump</code> otherwise. <a href="#config-active-record-database-cli"><code>config.active_record.database_cli</code></a> and <code>ActiveRecord::Tasks::DatabaseTasks.mysql_structure_client</code> change which one is run. <code>mariadb</code> and <code>mariadb-dump</code> do not have <code>--ssl-mode</code>, so <code>ssl_mode</code> is passed to them as the options they have:</p>
+<table>
+<thead>
+<tr>
+<th><code>ssl_mode</code></th>
+<th>Options passed to <code>mariadb</code> and <code>mariadb-dump</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>disabled</code></td>
+<td><code>--skip-ssl --skip-ssl-verify-server-cert</code></td>
+</tr>
+<tr>
+<td><code>preferred</code></td>
+<td><code>--ssl --skip-ssl-verify-server-cert</code></td>
+</tr>
+<tr>
+<td><code>required</code>, <code>verify_ca</code>, <code>verify_identity</code></td>
+<td><code>--ssl --ssl-verify-server-cert</code></td>
+</tr>
+</tbody>
+</table>
+<p>With <code>--ssl --skip-ssl-verify-server-cert</code>, MariaDB's client connects in plaintext to a server that offers no TLS, so Rails passes <code>--ssl-verify-server-cert</code> for <code>required</code>. This can cause MariaDB's client to reject a certificate that MySQL's client accepts with <code>required</code>. <code>ssl_mode</code> is also the setting of the application's connection, so changing it for the command-line client changes both.</p>
+<p>To use MySQL's client instead, set <code>mysql: &quot;mysql&quot;</code> in <a href="#config-active-record-database-cli"><code>config.active_record.database_cli</code></a> and set <a href="#activerecord-tasks-databasetasks-mysql-structure-client"><code>ActiveRecord::Tasks::DatabaseTasks.mysql_structure_client</code></a> to <code>:mysql</code>. Make sure <code>mysql</code> and <code>mysqldump</code> are MySQL's clients and use an unprefixed mode name such as <code>required</code> or <code>verify_identity</code> for <code>ssl_mode</code>.</p>
+<p>The checks MariaDB's client makes for <code>--ssl-verify-server-cert</code> are its own and depend on its version. They differ from the checks MySQL's client makes for <code>verify_ca</code> and <code>verify_identity</code>:</p>
+<ul>
+<li>MariaDB's client normally checks the host name even for <code>verify_ca</code>.</li>
+<li>From 11.4.4, on a local connection, MariaDB's client does not check the host name of the certificate, and it checks that the certificate is signed by a trusted CA only when <code>sslca</code> or <code>sslcapath</code> (<code>ssl_ca</code> or <code>ssl_capath</code> for Trilogy) is set. Without them, it checks the validity period of the certificate but not who signed it. A local connection is one through a Unix socket, to <code>127.0.0.1</code> or <code>::1</code>, and on Windows to <code>localhost</code>, through a named pipe or through shared memory. MySQL's client refuses <code>verify_ca</code> and <code>verify_identity</code> when no CA is set.</li>
+<li>When both the client and the server are MariaDB 11.4 or later, a nonempty password is given and neither <code>sslca</code> nor <code>sslcapath</code> is set, the client can accept a certificate it cannot verify, host name included, because the client can authenticate the server using the password. This depends on the authentication plugin. A MySQL server does not do this.</li>
+<li>On Windows, a connection through a named pipe or shared memory, such as with <code>host: &quot;.&quot;</code>, does not use TLS whatever <code>ssl_mode</code> is.</li>
+</ul>
+<p>The options are chosen by the name of the command. A <code>mysql</code> or <code>mysqldump</code> that is a link to MariaDB's client still receives <code>--ssl-mode</code>.</p>
+<p>When <code>ssl_mode</code> is not set, MariaDB's client uses its own defaults, which depend on its version, and the other TLS options such as <code>sslca</code>, <code>sslcert</code> and <code>sslkey</code> turn TLS on. With <code>sslca</code> set, 10.6 and 10.11 still connect in plaintext to a server that offers no TLS. The defaults can be changed in the <code>[client-mariadb]</code> group of an option file such as <code>~/.my.cnf</code>, which MySQL's client does not read. The options passed for <code>ssl_mode</code> override the same options in the option file.</p>
 <h4 id="Configuring_a_PostgreSQL_Database">Configuring a PostgreSQL Database</h4>
 <p>If you choose to use PostgreSQL, your <code>config/database.yml</code> will be customized to use PostgreSQL databases:</p>
 <pre class="code yaml"><code class="yaml">development:

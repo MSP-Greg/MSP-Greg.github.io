@@ -2077,6 +2077,10 @@ records instead:</p>
 <span class='kw'>end</span>
 
 <span class='const'>Author</span>.<span class='id identifier rubyid_preload'>preload</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_top_posts'>top_posts</span>) <span class='comment'># each author gets their own three posts</span></code></pre>
+<p>Set <code>ActiveRecord::Base.limits_per_record_by_default</code> to apply it to every
+association whose scope has a <code>limit</code> or an <code>offset</code>, or set it on one model to
+apply it to the associations that model declares. An association leaves itself
+out of that with <code>limits_per_record: false</code>.</p>
 <p>A <code>has_many :through</code> association takes the option too, where the <code>limit</code> picks
 each record's own associated records from across the whole chain:</p>
 <pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Author</span> <span class='op'>&lt;</span> <span class='const'>ApplicationRecord</span>
@@ -2084,21 +2088,46 @@ each record's own associated records from across the whole chain:</p>
   <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_top_comments'>top_comments</span><span class='comma'>,</span> <span class='tlambda'>-&gt;</span> <span class='tlambeg'>{</span> <span class='id identifier rubyid_order'>order</span>(<span class='label'>id:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_desc'>desc</span>).<span class='id identifier rubyid_limit'>limit</span>(<span class='int'>3</span>) }<span class='comma'>,</span>
     <span class='label'>through:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_posts'>posts</span><span class='comma'>,</span> <span class='label'>source:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span><span class='comma'>,</span> <span class='label'>limits_per_record:</span> <span class='kw'>true</span>
 <span class='kw'>end</span></code></pre>
+<p>A <code>has_one</code> takes it too, where the scope reads one record of several, which its
+<code>order</code> picks, as a <code>limit</code> of one or an <code>offset</code> does:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Author</span> <span class='op'>&lt;</span> <span class='const'>ApplicationRecord</span>
+  <span class='id identifier rubyid_has_one'>has_one</span> <span class='symbeg'>:</span><span class='id identifier rubyid_runner_up_post'>runner_up_post</span><span class='comma'>,</span> <span class='tlambda'>-&gt;</span> <span class='tlambeg'>{</span> <span class='id identifier rubyid_order'>order</span>(<span class='label'>score:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_desc'>desc</span>).<span class='id identifier rubyid_offset'>offset</span>(<span class='int'>1</span>) }<span class='comma'>,</span>
+    <span class='label'>class_name:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Post</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>limits_per_record:</span> <span class='kw'>true</span>
+<span class='kw'>end</span></code></pre>
+<p>A link of a <code>has_many :through</code> chain picks the records in between with a
+<code>limit</code> of its own where the link takes the option, and the chain reaches no
+further than the ones it picks:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Author</span> <span class='op'>&lt;</span> <span class='const'>ApplicationRecord</span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_top_posts'>top_posts</span><span class='comma'>,</span> <span class='tlambda'>-&gt;</span> <span class='tlambeg'>{</span> <span class='id identifier rubyid_order'>order</span>(<span class='label'>score:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_desc'>desc</span>).<span class='id identifier rubyid_limit'>limit</span>(<span class='int'>3</span>) }<span class='comma'>,</span>
+    <span class='label'>class_name:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Post</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>limits_per_record:</span> <span class='kw'>true</span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_top_post_comments'>top_post_comments</span><span class='comma'>,</span> <span class='label'>through:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_top_posts'>top_posts</span><span class='comma'>,</span> <span class='label'>source:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span>
+<span class='kw'>end</span>
+
+<span class='const'>Author</span>.<span class='id identifier rubyid_preload'>preload</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_top_post_comments'>top_post_comments</span>) <span class='comment'># the comments of each author&#39;s three posts</span></code></pre>
+<p>The option is read off the link, so the association reading through it says
+nothing about it, as <code>top_post_comments</code> does not here.</p>
 <p>This takes running the scope once per record, which <code>preload</code> and <code>eager_load</code>
-do with a <code>LATERAL</code> subquery the scope goes into whole, so it needs a database
-that has one: PostgreSQL, or MySQL 8.0.14 and up. Where the database has none,
-or where the <code>limit</code> belongs to a link of a <code>has_many :through</code> chain or to the
-association read as its source rather than to the association itself, which
-loading the association leaves behind too, it goes on being ignored, and the
-log says so once for each reason, rather than leaving it to the records to
-tell.</p>
-<p>A <code>belongs_to</code> source reads one record back under a key several of a record's
-own associated records share, so <code>preload</code> takes a query of its own there to
-read which record each row came back for.</p>
-<p>A join reads every column of the table it stands in for, and leaves a <code>select</code>
-of the scope's own behind. A subquery in its place projects what that <code>select</code>
-named instead, so a scope that leaves out a column the query reads cannot be
-read back from one, and the option is one to leave off there.</p>
+do with a <code>LATERAL</code> subquery the scope goes into whole, on a database that has
+one: PostgreSQL, or MySQL 8.0.14 and up. Where the database has none, SQLite and
+MariaDB among them, they number each record's own associated records with a
+window function instead, and keep the ones the <code>limit</code> picks.</p>
+<p>The <code>limit</code> goes on covering the query as a whole, and the log says so once for
+each reason, where it belongs to the association read as the source of a
+<code>has_many :through</code> chain rather than to the association itself. A link's own
+goes on covering it too where the link leaves itself out of the option, or
+where the link is read through another link rather than by the owner. Without a
+<code>LATERAL</code> subquery the numbering takes its place, which a scope can put out of
+reach as well:</p>
+<ul>
+<li><code>preload</code> leaves the <code>limit</code> behind for a scope that calls <code>lock</code> or
+<code>distinct_on</code>.</li>
+<li><code>eager_load</code> leaves it behind for a scope whose <code>select</code> names an expression,
+since its join reads every column of the table it stands in for and leaves a
+<code>select</code> of the scope's own behind.</li>
+<li>Both leave it behind for a <code>distinct</code> scope that groups as well, or that
+orders by anything but a column it reads, since the rows are rolled up into a
+group of the columns the scope reads before they are numbered.</li>
+</ul>
 <h4 id="_association_foreign_key_"><code>:association_foreign_key</code></h4>
 <p>The <code>:association_foreign_key</code> can be found on a <code>has_and_belongs_to_many</code>
 relationship. By convention, Rails assumes that the column in the join table

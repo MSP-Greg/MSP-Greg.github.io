@@ -63,6 +63,206 @@
 <div id='content' class='file'>
 <ul>
 <li>
+<p>Keep a serialized <a href="Hash.html" title="Hash (class)"><code>Hash</code></a> as it is in a <code>store_accessor</code>.</p>
+<p>A value read through an accessor is the stored value itself now, rather
+than a copy of it with indifferent access, and a write keeps the key form
+the Hash is stored under instead of rebuilding it as an
+<code>ActiveSupport::HashWithIndifferentAccess</code>. A <code>json</code> or <code>hstore</code> column
+already behaves this way.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Record</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Base.html" title="ActiveRecord::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_serialize'>serialize</span> <span class='symbeg'>:</span><span class='id identifier rubyid_settings'>settings</span><span class='comma'>,</span> <span class='label'>coder:</span> <span class='const'>YAML</span>
+  <span class='id identifier rubyid_store_accessor'>store_accessor</span> <span class='symbeg'>:</span><span class='id identifier rubyid_settings'>settings</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_color'>color</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_nested'>nested</span>
+<span class='kw'>end</span>
+
+<span class='id identifier rubyid_record'>record</span>.<span class='id identifier rubyid_settings'>settings</span>   <span class='comment'># =&gt; { nested: { &quot;x&quot; =&gt; 1 } }
+</span><span class='id identifier rubyid_record'>record</span>.<span class='id identifier rubyid_nested'>nested</span>[<span class='symbeg'>:</span><span class='id identifier rubyid_x'>x</span>] <span class='comment'># =&gt; nil, was 1
+</span>
+<span class='id identifier rubyid_record'>record</span>.<span class='id identifier rubyid_color'>color</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>red</span><span class='tstring_end'>&quot;</span></span>
+<span class='id identifier rubyid_record'>record</span>.<span class='id identifier rubyid_settings'>settings</span>   <span class='comment'># =&gt; { nested: { &quot;x&quot; =&gt; 1 }, color: &quot;red&quot; }
+</span>                  <span class='comment'># was { &quot;nested&quot; =&gt; { &quot;x&quot; =&gt; 1 }, &quot;color&quot; =&gt; &quot;red&quot; }</span></code></pre>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Dump a nested indifferent <a href="Hash.html" title="Hash (class)"><code>Hash</code></a> in a YAML column too.</p>
+<p>Safe YAML refuses to dump an <code>ActiveSupport::HashWithIndifferentAccess</code>, so
+one handed to a <code>serialize</code> column is converted to a regular Hash first.
+Only the top one was, and <code>accepts_nested_attributes_for</code> and strong
+parameters both hand over a Hash that holds more of them:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_record'>record</span>.<span class='id identifier rubyid_settings'>settings</span> <span class='op'>=</span> { <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>nested</span><span class='tstring_end'>&quot;</span></span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_params'>params</span>.<span class='id identifier rubyid_permit'>permit</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_x'>x</span>).<span class='id identifier rubyid_to_h'>to_h</span> }
+<span class='id identifier rubyid_record'>record</span>.<span class='id identifier rubyid_save!'>save!</span> <span class='comment'># previously raised Psych::DisallowedClass</span></code></pre>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Use <code>bigint</code> for generated references when <code>primary_key_type</code> is <code>bigserial</code>.</p>
+<p>The generators used <code>bigserial</code> for references too. On PostgreSQL, such a
+column has its own sequence, so a row inserted without <code>author_id</code> got a
+generated value.</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># bin/rails generate model Book author:belongs_to --primary-key-type=bigserial
+</span>
+<span class='comment'># Before
+</span><span class='id identifier rubyid_t'>t</span>.<span class='id identifier rubyid_belongs_to'>belongs_to</span> <span class='symbeg'>:</span><span class='id identifier rubyid_author'>author</span><span class='comma'>,</span> <span class='label'>null:</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='label'>foreign_key:</span> <span class='kw'>true</span><span class='comma'>,</span> <span class='label'>type:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_bigserial'>bigserial</span>
+
+<span class='comment'># After
+</span><span class='id identifier rubyid_t'>t</span>.<span class='id identifier rubyid_belongs_to'>belongs_to</span> <span class='symbeg'>:</span><span class='id identifier rubyid_author'>author</span><span class='comma'>,</span> <span class='label'>null:</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='label'>foreign_key:</span> <span class='kw'>true</span><span class='comma'>,</span> <span class='label'>type:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_bigint'>bigint</span></code></pre>
+<p>Newly installed Active Storage and Action Text migrations use <code>bigint</code> too.</p>
+<p><em>Yasuo Honda</em></p>
+</li>
+<li>
+<p>Read a <code>has_many :through</code> association of a new record from the records it
+was built with.</p>
+<p>A new owner can't load the association from the database, so records built
+through the intermediate association used to be missing until it was saved:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Post</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Base.html" title="ActiveRecord::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_commenters'>commenters</span><span class='comma'>,</span> <span class='label'>through:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span><span class='comma'>,</span> <span class='label'>source:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_user'>user</span>
+<span class='kw'>end</span>
+
+<span class='id identifier rubyid_post'>post</span> <span class='op'>=</span> <span class='const'>Post</span>.<span class='id identifier rubyid_new'>new</span>
+<span class='id identifier rubyid_post'>post</span>.<span class='id identifier rubyid_comments'>comments</span>.<span class='id identifier rubyid_build'>build</span>(<span class='label'>user:</span> <span class='id identifier rubyid_user'>user</span>)
+<span class='id identifier rubyid_post'>post</span>.<span class='id identifier rubyid_commenters'>commenters</span> <span class='comment'># =&gt; [user], previously []</span></code></pre>
+<p>Assigning to the association and removing from it take these records into
+account too.</p>
+<p>This applies only when no association in the chain has a scope, since
+conditions can't be checked in memory.</p>
+<p>Fixes #52745.</p>
+<p><em>Bindles</em>, <em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Add <code>config.active_record.limits_per_record_by_default</code> to apply a <code>limit</code>
+or an <code>offset</code> in an association's scope to each record's own associated
+records.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Author</span> <span class='op'>&lt;</span> <span class='const'>ApplicationRecord</span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_top_posts'>top_posts</span><span class='comma'>,</span> <span class='tlambda'>-&gt;</span> <span class='tlambeg'>{</span> <span class='id identifier rubyid_order'>order</span>(<span class='label'>score:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_desc'>desc</span>).<span class='id identifier rubyid_limit'>limit</span>(<span class='int'>3</span>) }<span class='comma'>,</span> <span class='label'>class_name:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Post</span><span class='tstring_end'>&quot;</span></span>
+<span class='kw'>end</span></code></pre>
+<p><code>Author.preload(:top_posts)</code> read three posts in all, which the first
+authors got. With this enabled it reads three for each author, as the
+<code>limits_per_record: true</code> option asks for one association.</p>
+<p>An association leaves itself out of it with <code>limits_per_record: false</code>, and
+the attribute is read off the model that declares the association, so a
+model can take it for its own associations alone. The setting is off by
+default, and <code>config.load_defaults</code> does not change it.</p>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Fix <code>encrypts</code> in a parent class not adding the attribute to the
+<code>encrypted_attributes</code> of subclasses that already encrypt attributes of
+their own.</p>
+<p><em>Carlos Daniel Pohlod</em></p>
+</li>
+<li>
+<p>Fix <code>preload</code> to read back the records of an association whose scope
+selects without the key they are matched to their owners by.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Author</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Base.html" title="ActiveRecord::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_titles'>titles</span><span class='comma'>,</span> <span class='tlambda'>-&gt;</span> <span class='tlambeg'>{</span> <span class='id identifier rubyid_select'>select</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_title'>title</span>) }<span class='comma'>,</span> <span class='label'>class_name:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Post</span><span class='tstring_end'>&quot;</span></span>
+<span class='kw'>end</span></code></pre>
+<p><code>Author.preload(:titles)</code> read the rows, but no record carried the key the
+owners are found by, so every owner saw an empty association.</p>
+<p>The query now reads that key beside the records and keeps it out of them:
+they carry what the <code>select</code> named and nothing more. A <code>select</code> that names
+an expression is left alone, since it may name the key already.</p>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Avoid a redundant join when loading a <code>has_many :through</code> association
+whose through association's scope joins the source association.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Author</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Base.html" title="ActiveRecord::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_general_categorizations'>general_categorizations</span><span class='comma'>,</span> <span class='tlambda'>-&gt;</span> <span class='tlambeg'>{</span> <span class='id identifier rubyid_joins'>joins</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_category'>category</span>).<span class='id identifier rubyid_where'>where</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>categories.name</span><span class='label_end'>&quot;:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>General</span><span class='tstring_end'>&quot;</span></span>) }<span class='comma'>,</span>
+    <span class='label'>class_name:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Categorization</span><span class='tstring_end'>&quot;</span></span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_general_categories'>general_categories</span><span class='comma'>,</span> <span class='label'>through:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_general_categorizations'>general_categorizations</span><span class='comma'>,</span> <span class='label'>source:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_category'>category</span>
+<span class='kw'>end</span></code></pre>
+<p><code>author.general_categories</code> joined <code>categories</code> a second time under an
+alias that nothing read: the chain already reads that table as the <code>FROM</code>
+table, and the scope's conditions are qualified with the table name, so
+they are applied to it. It now runs:</p>
+<pre class="code sql"><code class="sql">SELECT &quot;categories&quot;.* FROM &quot;categories&quot;
+INNER JOIN &quot;categorizations&quot; ON &quot;categories&quot;.&quot;id&quot; = &quot;categorizations&quot;.&quot;category_id&quot;
+WHERE &quot;categorizations&quot;.&quot;author_id&quot; = 1 AND &quot;categories&quot;.&quot;name&quot; = &#39;General&#39;
+</code></pre>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Fix <code>invalid reference to FROM-clause entry</code> on PostgreSQL when a through
+association's scope joins the same table as the source association.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Author</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Base.html" title="ActiveRecord::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_general_categorizations'>general_categorizations</span><span class='comma'>,</span> <span class='tlambda'>-&gt;</span> <span class='tlambeg'>{</span> <span class='id identifier rubyid_joins'>joins</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_category'>category</span>).<span class='id identifier rubyid_where'>where</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>categories.name</span><span class='label_end'>&quot;:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>General</span><span class='tstring_end'>&quot;</span></span>) }<span class='comma'>,</span>
+    <span class='label'>class_name:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Categorization</span><span class='tstring_end'>&quot;</span></span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_general_categories'>general_categories</span><span class='comma'>,</span> <span class='label'>through:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_general_categorizations'>general_categorizations</span><span class='comma'>,</span> <span class='label'>source:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_category'>category</span>
+<span class='kw'>end</span></code></pre>
+<p><code>joins</code>, <code>left_joins</code> and <code>eager_load</code> joined <code>categories</code> a second time
+under an alias, while the scope's conditions were still qualified with the
+original table name, which PostgreSQL rejects.</p>
+<p>The scope's join is now reused for the source association, and carries the
+source association's own conditions: its scope, its type condition and the
+default scope of the class it joins.</p>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Fix structure dumps, structure loads and <code>bin/rails dbconsole</code> with
+MariaDB's <code>mariadb-dump</code> and <code>mariadb</code> when <code>ssl_mode</code> is set.</p>
+<p>They failed with <code>unknown variable 'ssl-mode=...'</code>, because MariaDB's
+client has no <code>--ssl-mode</code>. Rails now passes the TLS options that
+MariaDB's client has instead. <code>mysqldump</code> and <code>mysql</code> still receive
+<code>--ssl-mode</code>.</p>
+<p>Rails passes the same options to MariaDB's client for
+<code>ssl_mode: required</code>, <code>verify_ca</code> and <code>verify_identity</code>. With <code>required</code>,
+the client can reject a certificate that MySQL's client accepts, such as
+one a MySQL server generates for itself. The checks MariaDB's client makes
+differ from those of MySQL's client and depend on its version.
+&quot;Configuring a MySQL or MariaDB Database&quot; in the Configuring Rails
+Applications guide lists the differences and how to make Rails run MySQL's
+client instead.</p>
+<p><em>Yasuo Honda</em></p>
+</li>
+<li>
+<p>Add <code>config.active_record.association_scope_keeps_source_type_condition</code>
+to always apply the <code>source_type:</code> condition of a <code>has_many :through</code>
+association, and deprecate removing it in the association scope.</p>
+<p><code>source_type:</code> adds a condition on the type of the polymorphic source,
+which the association scope could remove with <code>unscope</code> or replace with
+<code>rewhere</code> when loading the association, but not when preloading, joining
+or eager loading it. The association then loaded the records whose id
+matches the id of a tagged record of another type.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Tag</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Base.html" title="ActiveRecord::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_taggings'>taggings</span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_posts'>posts</span><span class='comma'>,</span> <span class='tlambda'>-&gt;</span> <span class='tlambeg'>{</span> <span class='id identifier rubyid_unscope'>unscope</span>(<span class='label'>where:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>taggings.taggable_type</span><span class='tstring_end'>&quot;</span></span>) }<span class='comma'>,</span>
+    <span class='label'>through:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_taggings'>taggings</span><span class='comma'>,</span> <span class='label'>source:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_taggable'>taggable</span><span class='comma'>,</span> <span class='label'>source_type:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Post</span><span class='tstring_end'>&quot;</span></span>
+<span class='kw'>end</span>
+
+<span class='id identifier rubyid_tag'>tag</span>.<span class='id identifier rubyid_posts'>posts</span>
+<span class='comment'># Before: ... WHERE &quot;taggings&quot;.&quot;tag_id&quot; = ?
+</span><span class='comment'># After:  ... WHERE &quot;taggings&quot;.&quot;tag_id&quot; = ? AND &quot;taggings&quot;.&quot;taggable_type&quot; = ?</span></code></pre>
+<p>When enabled (the default for new applications), the condition is always
+applied. Otherwise the old behavior is kept with a deprecation warning,
+and in Rails 8.3 it will always be applied. Narrowing the condition to, or
+widening it over, types whose records are in the same table, e.g.
+<code>rewhere(taggable_type: [&quot;Post&quot;, &quot;NamedPost&quot;])</code>, is not deprecated. To
+load records of other types, declare one association per <code>source_type:</code>.</p>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Fix the connection pool reaper skipping activated pools that have no
+connections.</p>
+<p>A pool with <code>min_connections</code> set that was activated but empty, such as
+right after calling <code>ActiveRecord::Base.connection_pool.activate</code>, was not
+filled in the background until something checked out a connection.</p>
+<p>An error raised while creating those connections is now reported to
+<code>Rails.error</code> instead of stopping the maintenance of every pool.</p>
+<p><em>Rafael Mendonça França</em></p>
+</li>
+<li>
+<p>Don't decrement the counter cache of a record removed from a
+<code>has_many :through</code> association when no join record was deleted.</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_author'>author</span> <span class='op'>=</span> <span class='const'>Author</span>.<span class='id identifier rubyid_new'>new</span>
+<span class='id identifier rubyid_author'>author</span>.<span class='id identifier rubyid_categories'>categories</span> <span class='op'>&lt;&lt;</span> <span class='id identifier rubyid_category'>category</span>
+<span class='id identifier rubyid_author'>author</span>.<span class='id identifier rubyid_categories'>categories</span> <span class='op'>=</span> [] <span class='comment'># used to decrement category.categorizations_count</span></code></pre>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Fix <code>has_many :through</code> copying array <code>where</code> values from the through scope into new join records.</p>
+<p>Fixes #50645.</p>
+<p><em>Bindles</em></p>
+</li>
+<li>
 <p>Fix <code>limit</code> and <code>offset</code> with an eager loaded collection on models with a
 composite primary key.</p>
 <p>The limited keys were matched column by column, which also matched other
@@ -435,12 +635,17 @@ up with an incomplete or empty target, while <code>eager_load</code> dropped the
 and returned every associated record. The two disagreed about the same
 association, and <code>includes</code> picked between them on its own.</p>
 <p>With the option both run the scope once per owner with a <code>LATERAL</code>
-subquery, on adapters that support one (PostgreSQL, MySQL 8.0.14+). A
-<code>has_many :through</code> association takes the option too, where the scope
-runs across the whole chain, correlated to the owner. Where there is no
-<code>LATERAL</code> subquery to run it in, or the chain is not one the records can
-be read back from under the owner's limit, it goes on being ignored, and
-the log says so once.</p>
+subquery, on adapters that support one (PostgreSQL, MySQL 8.0.14+), and
+elsewhere number each owner's rows with a window function and keep the
+ones the <code>limit</code> picks. A <code>has_many :through</code> association takes the
+option too, where the scope runs across the whole chain, correlated to
+the owner, and so does a <code>has_one</code>, where an <code>order</code> of its own picks the
+record it reads, as a <code>limit</code> of one or an <code>offset</code> does. A chain reaches
+no further than the records the link the owner is read by picks for it,
+be that the one record a <code>has_one</code> reads or the ones its own <code>limit</code>
+keeps. Where the scope has none of these, or the <code>limit</code> is on the source
+association or on a link further in, it goes on being ignored, and the
+log says so once.</p>
 <p><em>Ryuta Kamizono</em></p>
 </li>
 <li>

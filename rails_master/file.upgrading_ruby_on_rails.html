@@ -329,6 +329,31 @@ built on the association but not saved yet are lost:</p>
 <span class='id identifier rubyid_author'>author</span>.<span class='id identifier rubyid_books'>books</span>.<span class='id identifier rubyid_insert_all'>insert_all</span>([{ <span class='label'>title:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Published</span><span class='tstring_end'>&quot;</span></span> }])
 <span class='id identifier rubyid_author'>author</span>.<span class='id identifier rubyid_books'>books</span> <span class='comment'># =&gt; only the books in the database; &quot;Draft&quot; is gone</span></code></pre>
 <p>Save those records before the bulk call, or keep a reference to them.</p>
+<h3 id="store_accessor_on_a_serialize_column_no_longer_gives_indifferent_access"><code>store_accessor</code> on a <code>serialize</code> column no longer gives indifferent access</h3>
+<p>An accessor on a column declared with <code>serialize</code> no longer builds an
+<code>ActiveSupport::HashWithIndifferentAccess</code>, the way an accessor on a <code>json</code> or
+<code>hstore</code> column never did. A value read through one is now the stored value
+itself, and a write keeps the key form the Hash is stored under, so a Hash that
+holds String keys no longer answers to a Symbol:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Record</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Base.html" title="ActiveRecord::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_serialize'>serialize</span> <span class='symbeg'>:</span><span class='id identifier rubyid_settings'>settings</span><span class='comma'>,</span> <span class='label'>coder:</span> <span class='const'>JSON</span>
+  <span class='id identifier rubyid_store_accessor'>store_accessor</span> <span class='symbeg'>:</span><span class='id identifier rubyid_settings'>settings</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_color'>color</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_nested'>nested</span>
+<span class='kw'>end</span>
+
+<span class='id identifier rubyid_record'>record</span>.<span class='id identifier rubyid_settings'>settings</span>    <span class='comment'># =&gt; { &quot;nested&quot; =&gt; { &quot;x&quot; =&gt; 1 } }
+</span><span class='id identifier rubyid_record'>record</span>.<span class='id identifier rubyid_nested'>nested</span>[<span class='symbeg'>:</span><span class='id identifier rubyid_x'>x</span>]  <span class='comment'># =&gt; nil, was 1
+</span><span class='id identifier rubyid_record'>record</span>.<span class='id identifier rubyid_nested'>nested</span>[<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>x</span><span class='tstring_end'>&quot;</span></span>] <span class='comment'># =&gt; 1</span></code></pre>
+<p>A write no longer rewrites the rest of the Hash either. A column declared with
+<code>coder: YAML</code> can hold Symbol keys, and they are now left as they are rather
+than replaced with String ones.</p>
+<p>Index with the key form the Hash holds, or call <code>with_indifferent_access</code> where
+you need it. To keep indifferent access over the whole attribute, declare the
+column with <code>store</code> instead, which loads the value as a
+<code>HashWithIndifferentAccess</code> and dumps it as a regular Hash:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_store'>store</span> <span class='symbeg'>:</span><span class='id identifier rubyid_settings'>settings</span><span class='comma'>,</span> <span class='label'>accessors:</span> [<span class='symbeg'>:</span><span class='id identifier rubyid_color'>color</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_nested'>nested</span>]<span class='comma'>,</span> <span class='label'>coder:</span> <span class='const'>JSON</span></code></pre>
+<p>Existing payloads load under either declaration, though a Hash stored with
+Symbol keys is written back with String keys once the column is declared with
+<code>store</code>.</p>
 <h3 id="Removed_Active_Record_deprecations">Removed Active Record deprecations</h3>
 <ul>
 <li><code>update_all</code> on a relation with <code>distinct</code>, <code>with</code> or <code>with_recursive</code> raises
