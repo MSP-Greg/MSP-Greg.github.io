@@ -109,14 +109,15 @@
 <li>backlog: requests that are waiting for an available thread to be available. If this is frequently above 0, you need more capacity.</li>
 <li>running: how many threads are spawned. A spawned thread may be busy processing a request or waiting for a new request. If <code>min_threads</code> and <code>max_threads</code> are set to the same number,
 this will be a never-changing number (other than rare cases when a thread dies, etc).</li>
-<li>busy_threads: <code>running</code> - <code>how many threads are waiting to receive work</code> + <code>how many requests are waiting for a thread to pick them up</code>.
-This is a &quot;wholistic&quot; stat reflecting the overall current state of work to be done and the capacity to do it.</li>
+<li>busy_threads: <code>running</code> - <code>how many threads are waiting to receive work</code> + <code>backlog</code>.
+Measures how loaded the process is (similar to load average) and can exceed <code>max_threads</code> when connections are queued in <code>backlog</code> or extra IO threads are spawned (<code>max_io_threads</code>). For threads currently serving a request only, use <code>busy_threads - backlog</code>.</li>
 <li>pool_capacity: <code>how many threads are waiting to receive work</code> + <code>max_threads</code> - <code>running</code>. In a typical configuration where <code>min_threads</code>
 and <code>max_threads</code> are configured to the same number, this is simply <code>how many threads are waiting to receive work</code>. This number exists only as a stat
 and is not used for any internal decisions, unlike <code>busy_threads</code>, which is usually a more useful stat.</li>
 <li>max_threads: the maximum number of threads Puma is configured to spool per worker</li>
 <li>requests_count: the number of requests this worker has served since starting</li>
-<li>reactor_max: the maximum observed number of requests held in Puma's &quot;reactor&quot; which is used for asynchronously buffering request bodies. This stat is reset on every call, so it's the maximum value observed since the last stat call.</li>
+<li>open_connections: the current number of open client connections held by this worker (clients buffered or waiting in keep-alive plus connections actively being processed or queued in the thread pool).</li>
+<li>reactor_max: <em>(deprecated, will be removed in Puma v9 — use <code>open_connections</code>)</em> the maximum observed number of requests held in Puma's &quot;reactor&quot; which is used for asynchronously buffering request bodies. This stat is reset on every call, so it's the maximum value observed since the last stat call.</li>
 <li>backlog_max: the maximum number of requests that have been fully buffered by the reactor and placed in a ready queue, but have not yet been picked up by a server thread. This stat is reset on every call, so it's the maximum value observed since the last stat call.</li>
 </ul>
 <h3 id="cluster_mode">cluster mode</h3>
@@ -191,7 +192,13 @@ and is not used for any internal decisions, unlike <code>busy_threads</code>, wh
 </code></pre>
 <h2 id="Monitoring">Monitoring</h2>
 <ul>
-<li><a href="https://github.com/ylecuyer/puma-status">puma-status</a> — Monitor CPU/Mem/Load of running puma instances from the CLI</li>
+<li><a href="https://github.com/ylecuyer/puma-status">puma-status</a> — Monitor CPU/Mem/Load of running puma instances from the CLI</li>
+</ul>
+<h3 id="External_idle_monitors">External idle monitors</h3>
+<p>External monitors (such as Kubernetes sidecars or systemd timers) can combine read-only <code>/stats</code> polling (using <code>data_only: true</code> or <code>data_token:</code> on <code>activate_control_app</code>) with <code>/stop</code> or <code>SIGTERM</code> to shut down idle instances:</p>
+<ul>
+<li>Poll <code>/stats</code> and track <code>requests_count</code>, <code>busy_threads</code>, and <code>open_connections</code> (in cluster mode, inspect each worker's <code>last_status</code>).</li>
+<li>When <code>requests_count</code> has not changed across your idle window and <code>busy_threads == 0</code> (and optionally <code>open_connections == 0</code>), trigger a graceful shutdown via <code>GET /stop</code> (using the admin control token) or <code>SIGTERM</code>.</li>
 </ul>
 <div id='footer'></div>
 </div> <!-- content  -->
