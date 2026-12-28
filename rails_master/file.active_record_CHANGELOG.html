@@ -63,6 +63,36 @@
 <div id='content' class='file'>
 <ul>
 <li>
+<p>Skip unneeded joins when <code>eager_load</code> with a <code>limit</code> reads the ids of the
+records.</p>
+<pre class="code ruby"><code class="ruby"><span class='const'>Post</span>.<span class='id identifier rubyid_eager_load'>eager_load</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span>).<span class='id identifier rubyid_where'>where</span>(<span class='label'>author_id:</span> <span class='int'>1</span>).<span class='id identifier rubyid_order'>order</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>posts.created_at DESC</span><span class='tstring_end'>&quot;</span></span>).<span class='id identifier rubyid_limit'>limit</span>(<span class='int'>20</span>)</code></pre>
+<p>This reads the ids of the 20 posts first, and then the posts with their
+comments. The first query joined <code>comments</code> too, although it only made the
+database read more rows. It now reads <code>posts</code> alone.</p>
+<p>The joins are skipped if the conditions compare columns of the model's own
+table with values, and the order is on such columns. Conditions in SQL
+strings and orders by SQL expressions keep them.</p>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Apply a <code>limit</code> with <code>eager_load</code> to records when the order names a column
+of a <code>has_many</code> association.</p>
+<p>On PostgreSQL and MySQL, the limit counted each distinct pair of a record
+and an order value, so one record could use it up:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># The first post has the three oldest comments.
+</span><span class='const'>Post</span>.<span class='id identifier rubyid_eager_load'>eager_load</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span>).<span class='id identifier rubyid_order'>order</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>comments.id</span><span class='tstring_end'>&quot;</span></span>).<span class='id identifier rubyid_limit'>limit</span>(<span class='int'>3</span>)
+<span class='comment'># Returned only the first post, now returns three posts</span></code></pre>
+<p>On SQLite, the limit counted records, but could pick the wrong ones, as with
+<code>order(&quot;comments.id DESC&quot;)</code>.</p>
+<p>A record is now placed by the first of its joined rows, and <code>limit</code> and
+<code>offset</code> count records.</p>
+<p>This needs a database that supports window functions. In an SQL expression,
+the column has to be qualified with its table: <code>order(&quot;ABS(comments.score)&quot;)</code>
+rather than <code>order(&quot;ABS(score)&quot;)</code>. Other queries are not changed.</p>
+<p>Fixes #44776.</p>
+<p><em>Victor Studios</em>, <em>Ryuta Kamizono</em></p>
+</li>
+<li>
 <p>Keep a serialized <a href="Hash.html" title="Hash (class)"><code>Hash</code></a> as it is in a <code>store_accessor</code>.</p>
 <p>A value read through an accessor is the stored value itself now, rather
 than a copy of it with indifferent access, and a write keeps the key form
@@ -643,9 +673,10 @@ the owner, and so does a <code>has_one</code>, where an <code>order</code> of it
 record it reads, as a <code>limit</code> of one or an <code>offset</code> does. A chain reaches
 no further than the records the link the owner is read by picks for it,
 be that the one record a <code>has_one</code> reads or the ones its own <code>limit</code>
-keeps. Where the scope has none of these, or the <code>limit</code> is on the source
-association or on a link further in, it goes on being ignored, and the
-log says so once.</p>
+keeps, and its source association picks the records it reads for each
+record in between. Where the scope has none of these, or the <code>limit</code>
+belongs to a link or a source further in than those, it goes on being
+ignored, and the log says so once.</p>
 <p><em>Ryuta Kamizono</em></p>
 </li>
 <li>
