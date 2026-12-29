@@ -63,6 +63,77 @@
 <div id='content' class='file'>
 <ul>
 <li>
+<p>Fix loading a <code>has_many :through</code> when the scope of an association it goes
+through joins the table of its source, and has a condition on that table.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Post</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Base.html" title="ActiveRecord::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_categorizations'>categorizations</span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_categories'>categories</span><span class='comma'>,</span> <span class='label'>through:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_categorizations'>categorizations</span>
+<span class='kw'>end</span>
+
+<span class='kw'>class</span> <span class='const'>Author</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Base.html" title="ActiveRecord::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_general_posts'>general_posts</span><span class='comma'>,</span> <span class='tlambda'>-&gt;</span> <span class='tlambeg'>{</span>
+    <span class='id identifier rubyid_joins'>joins</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_categories'>categories</span>).<span class='id identifier rubyid_where'>where</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>categorizations.category_id</span><span class='label_end'>&quot;:</span> <span class='int'>1</span>)
+  }<span class='comma'>,</span> <span class='label'>class_name:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Post</span><span class='tstring_end'>&quot;</span></span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_general_post_categorizations'>general_post_categorizations</span><span class='comma'>,</span> <span class='label'>through:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_general_posts'>general_posts</span><span class='comma'>,</span> <span class='label'>source:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_categorizations'>categorizations</span>
+<span class='kw'>end</span>
+
+<span class='id identifier rubyid_author'>author</span>.<span class='id identifier rubyid_general_post_categorizations'>general_post_categorizations</span></code></pre>
+<p>The condition was applied to the loaded records too, so this returned only
+the categorizations in the category. It now returns every categorization of
+the general posts, as with <code>preload</code> and <code>eager_load</code>.</p>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Fix <code>eager_load</code> of a <code>has_many :through</code> with conditions on the <code>through</code>
+table when the query already joins that table.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Author</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Base.html" title="ActiveRecord::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_categorizations'>categorizations</span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_general_posts'>general_posts</span><span class='comma'>,</span> <span class='tlambda'>-&gt;</span> <span class='tlambeg'>{</span> <span class='id identifier rubyid_where'>where</span>(<span class='label'>categorizations:</span> { <span class='label'>category_id:</span> <span class='int'>1</span> }) }<span class='comma'>,</span>
+    <span class='label'>through:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_categorizations'>categorizations</span><span class='comma'>,</span> <span class='label'>source:</span> <span class='symbeg'>:</span><span class='id identifier rubyid_post'>post</span>
+<span class='kw'>end</span>
+
+<span class='const'>Author</span>.<span class='id identifier rubyid_joins'>joins</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_categorizations'>categorizations</span>).<span class='id identifier rubyid_eager_load'>eager_load</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_general_posts'>general_posts</span>)</code></pre>
+<p>The conditions were applied to the table of <code>joins</code>, so an author with a
+post in the category had the posts of the other categories loaded too.</p>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Keep the <code>AUTOINCREMENT</code> sequence when a SQLite table is altered.</p>
+<p>Methods such as <code>change_column_default</code> and <code>remove_column</code> rebuild the
+table, which lost the sequence, so the ids of deleted records were reused:</p>
+<pre class="code ruby"><code class="ruby"><span class='const'>Post</span>.<span class='id identifier rubyid_create!'>create!</span>.<span class='id identifier rubyid_destroy'>destroy</span> <span class='comment'># id: 1
+</span><span class='id identifier rubyid_change_column_default'>change_column_default</span> <span class='symbeg'>:</span><span class='id identifier rubyid_posts'>posts</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_title'>title</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Untitled</span><span class='tstring_end'>&quot;</span></span>
+<span class='const'>Post</span>.<span class='id identifier rubyid_create!'>create!</span>.<span class='id identifier rubyid_id'>id</span> <span class='comment'># =&gt; 2 (was 1)</span></code></pre>
+<p><em>Victor Studios</em></p>
+</li>
+<li>
+<p>Discard deferred association touches when their transaction is rolled back,
+so they cannot overwrite timestamps on a later save, and restore the
+timestamps they had written to the record.</p>
+<p><em>Masaki Ozawa</em>, <em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Support a relation with a <code>limit</code> or <code>offset</code> as a condition on MySQL and
+MariaDB.</p>
+<pre class="code ruby"><code class="ruby"><span class='const'>Post</span>.<span class='id identifier rubyid_where'>where</span>(<span class='label'>id:</span> <span class='const'>Post</span>.<span class='id identifier rubyid_order'>order</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_created_at'>created_at</span>).<span class='id identifier rubyid_limit'>limit</span>(<span class='int'>20</span>))</code></pre>
+<p>This raised an error, as they do not support <code>LIMIT</code> in an <code>IN</code> subquery.
+The subquery is now nested in a derived table.</p>
+<p>On MariaDB and MySQL 5.7, such a subquery still cannot refer to a table of
+the outer query.</p>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Embed a relation with <code>eager_load</code> and a <code>limit</code> in a condition without
+reading the ids of its records first.</p>
+<pre class="code ruby"><code class="ruby"><span class='const'>Post</span>.<span class='id identifier rubyid_where'>where</span>(<span class='label'>id:</span> <span class='const'>Post</span>.<span class='id identifier rubyid_eager_load'>eager_load</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span>).<span class='id identifier rubyid_order'>order</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_created_at'>created_at</span>).<span class='id identifier rubyid_limit'>limit</span>(<span class='int'>20</span>))</code></pre>
+<p>Building this relation ran a query for the ids of the 20 posts, and the
+subquery joined <code>comments</code> for nothing. The subquery now has the <code>limit</code>
+itself and reads <code>posts</code> alone.</p>
+<p>This applies when the subquery selects, orders by and compares with values
+only columns of the model's own table.</p>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
 <p>Skip unneeded joins when <code>eager_load</code> with a <code>limit</code> reads the ids of the
 records.</p>
 <pre class="code ruby"><code class="ruby"><span class='const'>Post</span>.<span class='id identifier rubyid_eager_load'>eager_load</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span>).<span class='id identifier rubyid_where'>where</span>(<span class='label'>author_id:</span> <span class='int'>1</span>).<span class='id identifier rubyid_order'>order</span>(<span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>posts.created_at DESC</span><span class='tstring_end'>&quot;</span></span>).<span class='id identifier rubyid_limit'>limit</span>(<span class='int'>20</span>)</code></pre>
