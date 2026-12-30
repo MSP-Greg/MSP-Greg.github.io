@@ -63,6 +63,159 @@
 <div id='content' class='file'>
 <ul>
 <li>
+<p>Leave unreferenced joins out of <code>update_all</code> and <code>delete_all</code> on relations
+with <code>eager_load</code>.</p>
+<pre class="code ruby"><code class="ruby"><span class='const'>Post</span>.<span class='id identifier rubyid_eager_load'>eager_load</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span>).<span class='id identifier rubyid_where'>where</span>(<span class='label'>author_id:</span> <span class='int'>1</span>).<span class='id identifier rubyid_delete_all'>delete_all</span></code></pre>
+<pre class="code sql"><code class="sql">-- Before
+DELETE FROM posts WHERE posts.id IN (
+  SELECT posts.id FROM posts LEFT OUTER JOIN comments ON ... WHERE posts.author_id = 1
+)
+-- After
+DELETE FROM posts WHERE posts.author_id = 1
+</code></pre>
+<p><code>update_all</code> keeps the joins if the updates have SQL, as it can refer to the
+joined tables.</p>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Leave unreferenced joins out of <code>maximum</code> and <code>minimum</code> on relations with
+<code>eager_load</code> or <code>includes</code>.</p>
+<pre class="code ruby"><code class="ruby"><span class='const'>Post</span>.<span class='id identifier rubyid_eager_load'>eager_load</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span>).<span class='id identifier rubyid_maximum'>maximum</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_id'>id</span>)</code></pre>
+<pre class="code sql"><code class="sql">-- Before
+SELECT MAX(posts.id) FROM posts LEFT OUTER JOIN comments ON ...
+-- After
+SELECT MAX(posts.id) FROM posts
+</code></pre>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Find a record by its primary key in one query on relations with <code>eager_load</code>.</p>
+<pre class="code ruby"><code class="ruby"><span class='const'>Post</span>.<span class='id identifier rubyid_eager_load'>eager_load</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span>).<span class='id identifier rubyid_find'>find</span>(<span class='int'>1</span>)</code></pre>
+<pre class="code sql"><code class="sql">-- Before
+SELECT posts.id FROM posts WHERE posts.id = 1 LIMIT 1
+SELECT posts.*, comments.* FROM posts LEFT OUTER JOIN comments ON ... WHERE posts.id = 1 AND posts.id = 1
+-- After
+SELECT posts.*, comments.* FROM posts LEFT OUTER JOIN comments ON ... WHERE posts.id = 1
+</code></pre>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Read the ids of each batch in one query in <code>in_batches</code> on relations with
+<code>eager_load</code> or <code>includes</code>, and leave unreferenced joins out of it.</p>
+<pre class="code ruby"><code class="ruby"><span class='const'>Post</span>.<span class='id identifier rubyid_includes'>includes</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span>).<span class='id identifier rubyid_where'>where</span>(<span class='label'>published:</span> <span class='kw'>true</span>).<span class='id identifier rubyid_in_batches'>in_batches</span> { <span class='op'>|</span><span class='id identifier rubyid_posts'>posts</span><span class='op'>|</span> <span class='op'>...</span> }</code></pre>
+<pre class="code sql"><code class="sql">-- Before
+SELECT posts.id FROM posts WHERE posts.published = TRUE ORDER BY posts.id LIMIT 1000
+SELECT posts.id FROM posts LEFT OUTER JOIN comments ON ... WHERE ... AND posts.id IN (...) ORDER BY posts.id
+-- After
+SELECT posts.id FROM posts WHERE posts.published = TRUE ORDER BY posts.id LIMIT 1000
+</code></pre>
+<p>This also fixes <code>in_batches</code> with a <code>limit</code>, which counted the joined rows. It
+could stop before the limit, or raise an error for a negative <code>LIMIT</code>.</p>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Leave unreferenced joins out of <code>count</code>, <code>size</code>, <code>many?</code> and <code>one?</code> on
+relations with <code>eager_load</code>.</p>
+<pre class="code ruby"><code class="ruby"><span class='const'>Post</span>.<span class='id identifier rubyid_eager_load'>eager_load</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span>).<span class='id identifier rubyid_count'>count</span></code></pre>
+<pre class="code sql"><code class="sql">-- Before
+SELECT COUNT(DISTINCT posts.id) FROM posts LEFT OUTER JOIN comments ON ...
+-- After
+SELECT COUNT(*) FROM posts
+</code></pre>
+<p>With a <code>limit</code>, this takes one query instead of two.</p>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Keep the fractional seconds of <code>datetime</code> and <code>time</code> defaults in <code>schema.rb</code>.</p>
+<p>A default of <code>&quot;9999-12-31 23:59:59.999999&quot;</code> was dumped as
+<code>&quot;9999-12-31 23:59:59&quot;</code>, so databases created from the schema had a
+different default.</p>
+<p><em>Mansur Akhmadi</em></p>
+</li>
+<li>
+<p>Leave unreferenced joins out of <code>distinct.pluck</code> on relations with
+<code>eager_load</code>, if only columns of the model's own table are plucked.</p>
+<pre class="code ruby"><code class="ruby"><span class='const'>Post</span>.<span class='id identifier rubyid_eager_load'>eager_load</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span>).<span class='id identifier rubyid_distinct'>distinct</span>.<span class='id identifier rubyid_pluck'>pluck</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_author_id'>author_id</span>)</code></pre>
+<pre class="code sql"><code class="sql">-- Before
+SELECT DISTINCT posts.author_id FROM posts LEFT OUTER JOIN comments ON ...
+-- After
+SELECT DISTINCT posts.author_id FROM posts
+</code></pre>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Leave unreferenced joins out of <code>ids</code> on relations with <code>eager_load</code>.</p>
+<pre class="code ruby"><code class="ruby"><span class='const'>Post</span>.<span class='id identifier rubyid_eager_load'>eager_load</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span>).<span class='id identifier rubyid_order'>order</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_title'>title</span>).<span class='id identifier rubyid_limit'>limit</span>(<span class='int'>20</span>).<span class='id identifier rubyid_ids'>ids</span></code></pre>
+<pre class="code sql"><code class="sql">-- Before
+SELECT posts.id FROM posts LEFT OUTER JOIN comments ON ... GROUP BY posts.id ORDER BY posts.title LIMIT 20
+-- After
+SELECT posts.id FROM posts ORDER BY posts.title LIMIT 20
+</code></pre>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Fix <code>eager_load</code> and <code>left_outer_joins</code> returning wrong records on MySQL if
+the scope of the association has a subquery as a condition.</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Author</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Base.html" title="ActiveRecord::Base (class)">Base</a></span>
+  <span class='id identifier rubyid_has_many'>has_many</span> <span class='symbeg'>:</span><span class='id identifier rubyid_flagged_posts'>flagged_posts</span><span class='comma'>,</span> <span class='tlambda'>-&gt;</span> <span class='tlambeg'>{</span>
+    <span class='id identifier rubyid_where'>where</span>(<span class='label'>id:</span> <span class='const'>Comment</span>.<span class='id identifier rubyid_where'>where</span>(<span class='label'>flagged:</span> <span class='kw'>true</span>).<span class='id identifier rubyid_select'>select</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_post_id'>post_id</span>))
+  }<span class='comma'>,</span> <span class='label'>class_name:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Post</span><span class='tstring_end'>&quot;</span></span>
+<span class='kw'>end</span>
+
+<span class='const'>Author</span>.<span class='id identifier rubyid_eager_load'>eager_load</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_flagged_posts'>flagged_posts</span>)
+<span class='comment'># Before: could also load posts whose comments are not flagged
+</span><span class='comment'># After:  loads only the posts with a flagged comment, like `preload`</span></code></pre>
+<p>This works around a bug in MySQL, which can lose the conditions of a
+subquery in the <code>ON</code> clause of an outer join. An <code>IN</code> subquery there now
+gets the optimizer hint <code>NO_SEMIJOIN()</code>. <code>where.associated</code> with a block
+uses <code>EXISTS</code>, which would get slow without an index, so add
+<code>optimizer_hints(&quot;NO_SEMIJOIN()&quot;)</code> in the block if you need it there.</p>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Leave unreferenced joins out of <code>exists?</code>, <code>any?</code> and <code>empty?</code> on relations
+with <code>eager_load</code>.</p>
+<pre class="code ruby"><code class="ruby"><span class='const'>Post</span>.<span class='id identifier rubyid_eager_load'>eager_load</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span>).<span class='id identifier rubyid_limit'>limit</span>(<span class='int'>20</span>).<span class='id identifier rubyid_offset'>offset</span>(<span class='int'>20</span>).<span class='id identifier rubyid_any?'>any?</span></code></pre>
+<pre class="code sql"><code class="sql">-- Before
+SELECT DISTINCT posts.id FROM posts LEFT OUTER JOIN comments ON ... LIMIT 1 OFFSET 20
+-- After
+SELECT posts.id FROM posts LIMIT 1 OFFSET 20
+</code></pre>
+<p><em>Ryuta Kamizono</em></p>
+</li>
+<li>
+<p>Fix <code>merge</code>, <code>rewhere</code>, and <code>unscope(where:)</code> not recognizing the column of a
+<code>where.not</code> condition with a range such as <code>1..2</code>, or with an array that
+contains <code>nil</code> or a range.</p>
+<pre class="code ruby"><code class="ruby"><span class='const'>Post</span>.<span class='id identifier rubyid_where'>where</span>.<span class='id identifier rubyid_not'>not</span>(<span class='label'>id:</span> <span class='int'>1</span><span class='op'>..</span><span class='int'>2</span>).<span class='id identifier rubyid_rewhere'>rewhere</span>(<span class='label'>id:</span> <span class='int'>1</span>)
+<span class='comment'># Before: WHERE NOT (id BETWEEN 1 AND 2) AND id = 1
+</span><span class='comment'># After:  WHERE id = 1
+</span>
+<span class='const'>Post</span>.<span class='id identifier rubyid_where'>where</span>(<span class='label'>id:</span> <span class='int'>1</span>).<span class='id identifier rubyid_merge'>merge</span>(<span class='const'>Post</span>.<span class='id identifier rubyid_where'>where</span>.<span class='id identifier rubyid_not'>not</span>(<span class='label'>id:</span> [<span class='int'>1</span><span class='comma'>,</span> <span class='kw'>nil</span>]))
+<span class='comment'># Before: WHERE id = 1 AND NOT (id = 1 OR id IS NULL)
+</span><span class='comment'># After:  WHERE NOT (id = 1 OR id IS NULL)</span></code></pre>
+<p>This is already how <code>where.not(id: 1)</code> and <code>where.not(id: [1, 2])</code> behave.</p>
+<p><em>Naman Singh</em></p>
+</li>
+<li>
+<p>Fix <code>exists?</code>, <code>any?</code> and <code>empty?</code> with an <code>offset</code> and an eager loaded
+collection.</p>
+<p>The offset was applied to the joined rows, so a page after the last record
+could look like it had records:</p>
+<pre class="code ruby"><code class="ruby"><span class='comment'># There are 2 posts with 3 comments each.
+</span><span class='const'>Post</span>.<span class='id identifier rubyid_eager_load'>eager_load</span>(<span class='symbeg'>:</span><span class='id identifier rubyid_comments'>comments</span>).<span class='id identifier rubyid_limit'>limit</span>(<span class='int'>2</span>).<span class='id identifier rubyid_offset'>offset</span>(<span class='int'>2</span>).<span class='id identifier rubyid_any?'>any?</span> <span class='comment'># =&gt; false (was true)</span></code></pre>
+<p><em>Tejas</em></p>
+</li>
+<li>
+<p>Dump only the current environment's databases in <code>bin/rails db:prepare</code>.</p>
+<p>In development, <code>db:prepare</code> also dumped the test database, overwriting the
+development dump when both use the same schema file. It still creates and
+migrates the test database, but no longer dumps it.</p>
+<p>To update a schema file used only by the test environment, run
+<code>RAILS_ENV=test bin/rails db:migrate</code>.</p>
+<p><em>Yasuo Honda</em></p>
+</li>
+<li>
 <p>Fix loading a <code>has_many :through</code> when the scope of an association it goes
 through joins the table of its source, and has a condition on that table.</p>
 <pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>Post</span> <span class='op'>&lt;</span> <span class='const'><a href="ActiveRecord.html" title="ActiveRecord (module)">ActiveRecord</a></span><span class='op'>::</span><span class='const'><a href="ActiveRecord/Base.html" title="ActiveRecord::Base (class)">Base</a></span>
