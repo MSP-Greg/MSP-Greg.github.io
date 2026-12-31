@@ -354,6 +354,28 @@ column with <code>store</code> instead, which loads the value as a
 <p>Existing payloads load under either declaration, though a Hash stored with
 Symbol keys is written back with String keys once the column is declared with
 <code>store</code>.</p>
+<h3 id="attribute_no_longer_removes_the_encryption_declared_by_encrypts_"><code>attribute</code> no longer removes the encryption declared by <code>encrypts</code></h3>
+<p>Declaring the type of an attribute after <code>encrypts</code>, in the same class or in a subclass, used to drop the encryption,
+and the attribute was stored in plaintext without a warning. It's now encrypted:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>User</span> <span class='op'>&lt;</span> <span class='const'>ApplicationRecord</span>
+  <span class='id identifier rubyid_encrypts'>encrypts</span> <span class='symbeg'>:</span><span class='id identifier rubyid_email'>email</span>
+  <span class='id identifier rubyid_attribute'>attribute</span> <span class='symbeg'>:</span><span class='id identifier rubyid_email'>email</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_string'>string</span>
+<span class='kw'>end</span></code></pre>
+<p>The rows such a model already has are still in plaintext, so reading the attribute raises
+<code>ActiveRecord::Encryption::Errors::Decryption</code>, and queries by it no longer find them. New values are
+encrypted, which a column such as an <code>integer</code> or a short <code>string</code>
+<a href="active_record_encryption.html#important-storage-considerations">can't store</a>, so change its type first if needed. Then
+allow plaintext for the attribute while you encrypt the existing rows:</p>
+<pre class="code ruby"><code class="ruby"><span class='kw'>class</span> <span class='const'>User</span> <span class='op'>&lt;</span> <span class='const'>ApplicationRecord</span>
+  <span class='id identifier rubyid_encrypts'>encrypts</span> <span class='symbeg'>:</span><span class='id identifier rubyid_email'>email</span><span class='comma'>,</span> <span class='label'>support_unencrypted_data:</span> <span class='kw'>true</span>
+  <span class='id identifier rubyid_attribute'>attribute</span> <span class='symbeg'>:</span><span class='id identifier rubyid_email'>email</span><span class='comma'>,</span> <span class='symbeg'>:</span><span class='id identifier rubyid_string'>string</span>
+<span class='kw'>end</span>
+
+<span class='const'>User</span>.<span class='id identifier rubyid_find_each'>find_each</span> { <span class='op'>|</span><span class='id identifier rubyid_user'>user</span><span class='op'>|</span> <span class='id identifier rubyid_user'>user</span>.<span class='id identifier rubyid_with_lock'>with_lock</span> { <span class='id identifier rubyid_user'>user</span>.<span class='id identifier rubyid_encrypt'>encrypt</span> } }</code></pre>
+<p>Remove <code>support_unencrypted_data</code> once every row is encrypted. For an attribute with deterministic encryption, set
+<code>config.active_record.encryption.extend_queries = true</code> in the meantime, so that queries by a string find the plaintext rows too.</p>
+<p>If the attribute is meant to stay in plaintext, remove <code>encrypts</code>. If only a subclass relied on this, declare <code>encrypts</code>
+in the classes that need it instead of in their parent.</p>
 <h3 id="Removed_Active_Record_deprecations">Removed Active Record deprecations</h3>
 <ul>
 <li><code>update_all</code> on a relation with <code>distinct</code>, <code>with</code> or <code>with_recursive</code> raises
